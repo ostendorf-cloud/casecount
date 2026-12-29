@@ -1,17 +1,33 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Exercise the installation plan without a container engine."""
 
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import chart_install as ci
 
 
 class Install(unittest.TestCase):
+    def test_compose_build_targets_image_producers(self) -> None:
+        with (
+            patch.dict(os.environ),
+            patch.object(subprocess, "check_output", return_value="postgres\n"),
+            patch.object(subprocess, "run", return_value=Mock(returncode=0)) as build,
+            patch.object(ci, "free_port", return_value=6444),
+            patch.object(ci, "run_install", return_value=0),
+        ):
+            self.assertEqual(ci.main(["chart_install.py", "docker compose"]), 0)
+        build.assert_called_once()
+        self.assertEqual(
+            build.call_args.args[0],
+            ["docker", "compose", "--profile", "app", "build", "migrate", "app", "oidc-stub"],
+        )
+
     def test_build_inputs_and_hook_order(self):
         plan = ci.steps("docker", "test", "tmp", 6444, "postgres")
         commands = [" ".join(step.command) for step in plan]

@@ -506,11 +506,11 @@ def main(argv: list[str]) -> int:
         Path(path).write_text(text, encoding="utf-8")
 
     build = [
-        *shlex.split(argv[1]),
+        *compose,
         "--profile",
         "app",
         "build",
-        "api",
+        "migrate",
         "app",
         "oidc-stub",
     ]
