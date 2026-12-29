@@ -132,6 +132,8 @@ func TestRouter(t *testing.T) {
 		request(m, path, "", 403, "forbidden", nil)
 	}
 	origin = base
+	request("GET", "/v1/unknown", "", 404, "not_found", nil)
+	request("POST", "/v1/me", "", 405, "method_not_allowed", nil)
 	var me gen.Me
 	request("GET", "/v1/me", "", 200, "", &me)
 	products = "/v1/businesses/" + me.Businesses[0].Id.String() + "/products"

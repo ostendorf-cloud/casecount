@@ -14,8 +14,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -40,7 +42,16 @@ func run(ctx context.Context, cmd string) error {
 		if e != nil {
 			return e
 		}
-		res, e := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1:" + port + "/readyz")
+		req, e := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:"+port+"/readyz", nil)
+		if e != nil {
+			return e
+		}
+		public, e := url.Parse(config.Value("PUBLIC_URL", ""))
+		if e != nil {
+			return e
+		}
+		req.Host = strings.TrimSpace(strings.Split(config.Value("ALLOWED_HOSTS", public.Host), ",")[0])
+		res, e := (&http.Client{Timeout: 3 * time.Second}).Do(req)
 		if e != nil {
 			return e
 		}

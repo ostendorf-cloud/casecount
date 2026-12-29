@@ -17,7 +17,7 @@ import (
 	"github.com/ostendorf-cloud/casecount/internal/db"
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/casecount/internal/inventory"
-	"golang.org/x/time/rate"
+
 	"net/http"
 	"slices"
 	"strings"
@@ -40,7 +40,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		w.WriteHeader(204)
 	})
-	limiter := rate.NewLimiter(rate.Limit(5), 30)
+	limiter := auth.NewLimiter(30, time.Minute, time.Now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -66,7 +66,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 				}
 				return
 			case "/v1/auth/sign-in", "/v1/auth/callback":
-				if !limiter.Allow() {
+				if ok, _ := limiter.Allow(auth.ClientKey(r, c.ProxyHeader)); !ok {
 					problem(w, 429, "forbidden")
 					return
 				}
@@ -89,6 +89,23 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && !s.WriteAllowed(r) {
 			problem(w, 403, "forbidden")
+			return
+		}
+		if _, pattern := mux.Handler(r); pattern == "" {
+			var methods []string
+			for _, method := range []string{"GET", "HEAD", "POST", "PATCH"} {
+				probe := r.Clone(ctx)
+				probe.Method = method
+				if _, match := mux.Handler(probe); match != "" {
+					methods = append(methods, method)
+				}
+			}
+			if len(methods) > 0 {
+				w.Header().Set("Allow", strings.Join(methods, ", "))
+				problem(w, 405, "method_not_allowed")
+			} else {
+				problem(w, 404, "not_found")
+			}
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 32768)
