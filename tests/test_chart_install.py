@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Exercise the installation plan without a container engine."""
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -30,7 +31,84 @@ class Install(unittest.TestCase):
         self.assertEqual(sum("select name from businesses" in c for c in commands), 2)
         self.assertEqual(sum("v1/me" in c for c in commands), 2)
         self.assertEqual(sum("role=unrelated" in c for c in commands), 4)
-        self.assertEqual(sum("9090/metrics" in c for c in commands), 4)
+        self.assertEqual(sum("9090/metrics" in c for c in commands), 6)
+
+    def test_policy_controls_precede_denials(self) -> None:
+        probes = [s for s in ci.helm_steps("config") if "run" in s.command]
+        outside = [s for s in probes if "default" in s.command]
+        self.assertEqual(len(outside), 7)
+        self.assertEqual(outside[0].command[-2], ci.DATABASE_HOST)
+        for denial in outside:
+            self.assertEqual(denial.command[-1], "deny")
+            self.assertEqual(denial.retries, 0)
+            control = probes[probes.index(denial) - 1].command
+            self.assertIn(ci.NAMESPACE, control)
+            self.assertEqual(control[-1], "allow")
+            self.assertEqual(
+                control[control.index("run") : -1], denial.command[denial.command.index("run") : -1]
+            )
+
+    def test_probe_retries_inside_one_pod(self) -> None:
+        fake = """
+        sleep() { echo retry; }
+        cat() { echo body; }
+        getent() { return 0; }
+        pg_isready() { [ "$attempt" = "$success" ] && return 0; return 2; }
+        curl() {
+            if [ "$attempt" = "$success" ]; then echo 1; return 0; fi
+            echo 0
+            return "$failure"
+        }
+        success=$4
+        failure=$5
+        """
+        for protocol in ("http", "postgres"):
+            for mode, success, failure, status, retries in [
+                ("allow", 3, 7, 0, 2),
+                ("deny", 3, 7, 1, 2),
+                ("deny", 0, 28, 0, 5),
+                ("allow", 0, 28, 1, 5),
+            ]:
+                result = subprocess.run(
+                    [
+                        "sh",
+                        "-c",
+                        fake + ci.PROBE,
+                        "probe",
+                        protocol,
+                        "host",
+                        mode,
+                        str(success),
+                        str(failure),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout.count("retry"), retries)
+        for failure in (6, 22):
+            result = subprocess.run(
+                ["sh", "-c", fake + ci.PROBE, "probe", "http", "host", "deny", "0", str(failure)],
+                capture_output=True,
+                timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_missing_or_failed_hook_fails_each_test(self) -> None:
+        plan = ci.helm_steps("config")
+        tests = [i for i, step in enumerate(plan) if step.command[:2] == ["helm", "test"]]
+        self.assertEqual(len(tests), 2)
+        for index in tests:
+            phase = plan[index + 1]
+            self.assertIn("pod/casecount-test", phase.command)
+            self.assertIn("jsonpath={.status.phase}", phase.command)
+            for answer in ((1, ""), (0, "Failed"), (0, "Succeeded")):
+                capture = Mock(return_value=answer)
+                self.assertEqual(
+                    ci.run_step(phase, Mock(), capture, Mock(), Mock()), answer == (0, "Succeeded")
+                )
+                capture.assert_called_once_with(phase.command)
 
     def test_teardown_on_success_and_failure(self):
         plan = ci.steps("docker", "test", "tmp", 6444, "postgres")

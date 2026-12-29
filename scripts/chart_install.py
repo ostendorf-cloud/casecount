@@ -203,10 +203,40 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int, postgres: s
     ]  # fmt: skip
 
 
+# k3s can initially block even allowed pods. Give both sources the same retry window
+# inside one pod. A later denial must never hide an earlier successful connection.
+PROBE = """
+for attempt in 1 2 3 4 5; do
+    if [ "$1" = postgres ]; then
+        getent hosts "$2" >/dev/null || exit 1
+        pg_isready -q -t 2 -h "$2" -U postgres -d casecount
+        code=$?
+        case "$code" in 0) break ;; 2) ;; *) exit 1 ;; esac
+    else
+        connections=$(curl -fs --max-time 2 -H "Host: 127.0.0.1:8080" \
+            -o /tmp/body -w '%{num_connects}' "$2")
+        code=$?
+        if [ "$code" = 0 ]; then
+            cat /tmp/body || exit 1
+            break
+        fi
+        [ "$connections" = 0 ] || exit 1
+        case "$code" in 7|28) ;; *) exit 1 ;; esac
+    fi
+    sleep 1
+done
+if [ "$code" = 0 ]; then
+    [ "$3" = allow ]
+else
+    [ "$3" = deny ] && echo blocked
+fi
+"""
+
+
 def probe(
     kube: list[str], role: str, url: str, *, deny: bool = False, expected: str | None = None
 ) -> Step:
-    # A failed pod launch, DNS error or HTTP error must never count as a policy denial.
+    database = url == DATABASE_HOST
     command = [
         *kube,
         "run",
@@ -215,28 +245,37 @@ def probe(
         "-i",
         "--restart=Never",
         f"--labels=role={role}",
-        f"--image={CURL_IMAGE}",
+        f"--image={POSTGRES_IMAGE if database else CURL_IMAGE}",
         "--image-pull-policy=Never",
         "--command",
         "--",
         "sh",
         "-c",
+        PROBE,
+        "probe",
+        "postgres" if database else "http",
+        url,
+        "deny" if deny else "allow",
     ]
-    script = 'curl -fs --max-time 5 -H "Host: 127.0.0.1:8080" "$1"'
-    if deny:
-        script += '; code=$?; test "$code" = 7 || test "$code" = 28'
     return Step(
-        f"check {role} access to {url}",
-        [*command, script, "probe", url],
-        contains=expected,
-        retries=3,
+        f"check {role} access to {url} from {kube[-1]}",
+        command,
+        contains="blocked" if deny else expected,
     )
 
 
 def helm_steps(kubeconfig: str) -> list[Step]:
     flags = ["--kubeconfig", kubeconfig, "--namespace", NAMESPACE]
     kube = ["kubectl", *flags]
-    result = []
+    outside = ["kubectl", "--kubeconfig", kubeconfig, "--namespace", "default"]
+    api = f"http://{API}.{NAMESPACE}:8080/readyz"
+    app = f"http://{APP}.{NAMESPACE}:8080/config.json"
+    metrics = f"http://{API}.{NAMESPACE}:9090/metrics"
+    test_pod = f"pod/{RELEASE}-test"
+    result = [
+        probe(kube, "client", DATABASE_HOST),
+        probe(outside, "client", DATABASE_HOST, deny=True),
+    ]
     for action, legal in [("install", "imprint"), ("upgrade", "updated")]:
         link = f"https://example.org/{legal}"
         result.extend(
@@ -275,13 +314,25 @@ def helm_steps(kubeconfig: str) -> list[Step]:
                     )
                     for service in [API, APP]
                 ),
+                Step(
+                    "remove any previous test result",
+                    [*kube, "delete", test_pod, "--ignore-not-found"],
+                ),
                 Step("test services", ["helm", "test", RELEASE, *flags]),
-                probe(kube, "proxy", f"http://{API}:8080/readyz"),
-                probe(kube, "proxy", f"http://{APP}:8080/config.json", expected=link),
-                probe(kube, "unrelated", f"http://{API}:8080/readyz", deny=True),
-                probe(kube, "unrelated", f"http://{APP}:8080/config.json", deny=True),
-                probe(kube, "metrics", f"http://{API}:9090/metrics", expected="go_goroutines"),
-                probe(kube, "proxy", f"http://{API}:9090/metrics", deny=True),
+                Step(
+                    "verify the test pod succeeded",
+                    [*kube, "get", test_pod, "-o", "jsonpath={.status.phase}"],
+                    expect="Succeeded",
+                ),
+                probe(kube, "proxy", api),
+                probe(outside, "proxy", api, deny=True),
+                probe(kube, "unrelated", api, deny=True),
+                probe(kube, "proxy", app, expected=link),
+                probe(outside, "proxy", app, deny=True),
+                probe(kube, "unrelated", app, deny=True),
+                probe(kube, "metrics", metrics, expected="go_goroutines"),
+                probe(outside, "metrics", metrics, deny=True),
+                probe(kube, "proxy", metrics, deny=True),
                 Step(
                     "sign in and request the current user",
                     [
