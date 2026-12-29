@@ -27,7 +27,7 @@ class Install(unittest.TestCase):
                 chart = Path(str(args[2])) / ci.PROJECT
                 api = (chart / "templates/deployment-api.yaml").read_text(encoding="utf-8")
                 self.assertIn(ci.STUB_IMAGE, api)
-                self.assertIn(ci.CURL_IMAGE, api)
+                self.assertIn(ci.CURL_SOURCE, api)
                 return 0
 
             install.side_effect = check_staged
@@ -102,6 +102,14 @@ class Install(unittest.TestCase):
         self.assertEqual(sum("v1/me" in c for c in commands), 2)
         self.assertEqual(sum("role=unrelated" in c for c in commands), 4)
         self.assertEqual(sum("9090/metrics" in c for c in commands), 6)
+
+    def test_http_probes_use_the_pinned_helm_test_image(self) -> None:
+        hooks = (ci.CHART / "templates/tests").glob("*.yaml")
+        self.assertTrue(any(ci.CURL_SOURCE in hook.read_text() for hook in hooks))
+        for step in ci.helm_steps("config"):
+            if "run" in step.command and "http" in step.command:
+                self.assertIn(f"--image={ci.CURL_SOURCE}", step.command)
+                self.assertIn("--image-pull-policy=IfNotPresent", step.command)
 
     def test_policy_controls_precede_denials(self) -> None:
         probes = [s for s in ci.helm_steps("config") if "run" in s.command]

@@ -43,7 +43,6 @@ CURL_SOURCE = (
     "docker.io/curlimages/curl:8.24.0@sha256:"
     "7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 )
-CURL_IMAGE = f"localhost/{PROJECT}-ci-curl:local"
 # The database as the pods of the chart reach it.
 DATABASE_HOST = f"postgres.{BACKING_NAMESPACE}"
 DATABASE = f"{DATABASE_HOST}:5432/casecount?sslmode=disable"
@@ -140,15 +139,12 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int, postgres: s
         ),
         Step("pull the database", [engine, "pull", postgres]),
         Step("tag the database", [engine, "tag", postgres, POSTGRES_IMAGE]),
-        Step("pull curl", [engine, "pull", CURL_SOURCE]),
-        Step("tag curl", [engine, "tag", CURL_SOURCE, CURL_IMAGE]),
     ]
     for image in (
         IMAGE,
         APP_IMAGE,
         STUB_IMAGE,
         POSTGRES_IMAGE,
-        CURL_IMAGE,
     ):
         images += image_steps(engine, name, archive_dir, image)
     credentials = [
@@ -247,8 +243,8 @@ def probe(
         "-i",
         "--restart=Never",
         f"--labels=role={role}",
-        f"--image={POSTGRES_IMAGE if database else CURL_IMAGE}",
-        "--image-pull-policy=Never",
+        f"--image={POSTGRES_IMAGE if database else CURL_SOURCE}",
+        "--image-pull-policy=Never" if database else "--image-pull-policy=IfNotPresent",
         "--command",
         "--",
         "sh",
