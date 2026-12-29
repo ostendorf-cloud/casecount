@@ -646,10 +646,7 @@ type SelectedUnit struct {
 
 // Submission Submission for equipment planning.
 type Submission struct {
-	// Acknowledge Review for equipment planning.
-	Acknowledge *Review `json:"acknowledge,omitempty"`
-
-	// AcknowledgeDigest Digest of the warning accepted by the user. Required to accept a warning if any product has a next_cursor. Omit acknowledge when sending it.
+	// AcknowledgeDigest Digest returned with the reservation conflict warning. Send it with the same plan after reviewing all conflict pages.
 	//
 	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 	AcknowledgeDigest *string `json:"acknowledge_digest,omitempty"`

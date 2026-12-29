@@ -102,6 +102,28 @@ func Digest(ctx context.Context, tx *q.Queries, b, id uuid.UUID, review gen.Revi
 	return hex.EncodeToString(h.Sum(nil)), ctx.Err()
 }
 
+func ValidatePackingLines(lines []gen.PackingLine) error {
+	if lines == nil || len(lines) > 100 {
+		return ErrPlan
+	}
+	seen := make(map[uuid.UUID]bool, len(lines))
+	for _, line := range lines {
+		if seen[line.ProductId] || line.Quantity < 1 || line.Picks == nil || line.Packed == nil {
+			return ErrPlan
+		}
+		if len(line.Picks) > 100 || len(line.Picks) > int(line.Quantity) {
+			return ErrPick
+		}
+		for i, pick := range line.Picks {
+			if slices.Contains(line.Picks[:i], pick) {
+				return ErrPick
+			}
+		}
+		seen[line.ProductId] = true
+	}
+	return nil
+}
+
 func Assess(ctx context.Context, tx *q.Queries, b, id uuid.UUID, p gen.Plan, old []gen.PackingLine, equipment bool, cursor string) ([]gen.Availability, error) {
 	if !Dates(p.FirstDay, p.LastDay) || len(p.Lines) > 100 {
 		return nil, ErrPlan
@@ -115,11 +137,8 @@ func Assess(ctx context.Context, tx *q.Queries, b, id uuid.UUID, p gen.Plan, old
 		previous[l.ProductId] = l.Picks
 	}
 	for _, l := range p.Lines {
-		if slices.Contains(ids, l.ProductId) || (!equipment && (l.Quantity < 1 || l.Picks == nil)) {
+		if equipment && slices.Contains(ids, l.ProductId) {
 			return nil, ErrPlan
-		}
-		if len(l.Picks) > 100 || len(l.Picks) > int(l.Quantity) {
-			return nil, ErrPick
 		}
 		ids = append(ids, l.ProductId)
 		picks = append(picks, l.Picks...)
@@ -155,12 +174,12 @@ func Assess(ctx context.Context, tx *q.Queries, b, id uuid.UUID, p gen.Plan, old
 			return nil, ErrArchived
 		}
 		a := gen.Availability{ProductId: product.ID, Name: product.Name, Tracking: product.Tracking, Free: product.Usable, Requested: line.Quantity, Issues: []gen.Issue{}, Selected: []gen.SelectedUnit{}}
-		for i, key := range line.Picks {
+		for _, key := range line.Picks {
 			u, ok := byID[key]
 			if !ok {
 				return nil, pgx.ErrNoRows
 			}
-			if product.Tracking != "unit" || u.ProductID != product.ID || slices.Contains(line.Picks[:i], key) {
+			if product.Tracking != "unit" || u.ProductID != product.ID {
 				return nil, ErrPick
 			}
 			if u.State != "ready" {

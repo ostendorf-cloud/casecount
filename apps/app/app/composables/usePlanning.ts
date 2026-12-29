@@ -39,7 +39,6 @@ export function submission(
   return {
     plan: next,
     acknowledge_digest: accepted?.digest,
-    acknowledge: accepted?.digest ? undefined : accepted,
   }
 }
 export function usePlanning() {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 	"regexp"
 	"slices"
 	"time"
@@ -47,23 +46,6 @@ func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UU
 
 var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
 
-func accepted(input gen.Submission, review gen.Review, digest string) bool {
-	if input.AcknowledgeDigest != nil {
-		return input.Acknowledge == nil && *input.AcknowledgeDigest == digest
-	}
-	if input.Acknowledge == nil {
-		return false
-	}
-	for _, a := range review.Availability {
-		if a.NextCursor != nil {
-			return false
-		}
-	}
-	full := *input.Acknowledge
-	full.Digest = nil
-	return reflect.DeepEqual(full, review)
-}
-
 func changed(a, b gen.Plan) bool {
 	if a.State != b.State || a.FirstDay != b.FirstDay || a.LastDay != b.LastDay || len(a.Lines) != len(b.Lines) {
 		return true
@@ -86,6 +68,32 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		fail(w, errCursor)
 		return
 	}
+	var input gen.Submission
+	reading := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if !reading {
+		var body any = &input
+		if preview || key == nil {
+			body = &input.Plan
+		}
+		if !read(r, body) {
+			fail(w, errInvalid)
+			return
+		}
+		p := input.Plan
+		if !fields(&p.Name, p.Place, nil, p.Note) || !inventory.Dates(p.FirstDay, p.LastDay) {
+			fail(w, errInvalid)
+			return
+		}
+		if (p.State != gen.PlanStateDraft && p.State != gen.PlanStateConfirmed && p.State != gen.PlanStateCanceled) ||
+			(key == nil && p.State != gen.PlanStateDraft) {
+			fail(w, errInvalid)
+			return
+		}
+		if err := inventory.ValidatePackingLines(p.Lines); err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	ctx := r.Context()
 	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
 		id := val(key)
@@ -105,35 +113,18 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 				old.Lines = append(old.Lines, gen.PackingLine{ProductId: l.ProductID, Quantity: l.Quantity, Packed: &l.Packed, Picks: l.Picks})
 			}
 		}
-		var input gen.Submission
-		reading := r.Method == "GET" || r.Method == "HEAD"
-		switch {
-		case reading:
-			input.Plan = old
-		case preview || key == nil:
-			if !read(r, &input.Plan) {
-				return nil, errInvalid
-			}
-		default:
-			if !read(r, &input) {
-				return nil, errInvalid
-			}
-		}
 		p := input.Plan
-		if !fields(&p.Name, p.Place, nil, p.Note) || p.Lines == nil || len(p.Lines) > 100 || !inventory.Dates(p.FirstDay, p.LastDay) {
-			return nil, errInvalid
+		if reading {
+			p = old
 		}
 		if val(p.Version) != val(old.Version) {
 			return nil, errStale
 		}
-		if p.State != "draft" && p.State != "confirmed" && p.State != "canceled" || key == nil && p.State != "draft" || old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
+		if old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
 			return nil, errInvalid
 		}
 		var ids []uuid.UUID
 		for _, l := range slices.Concat(old.Lines, p.Lines) {
-			if l.Packed == nil {
-				return nil, errInvalid
-			}
 			ids = append(ids, l.ProductId)
 		}
 		if _, e := tx.LockTypes(ctx, q.LockTypesParams{BusinessID: b, Ids: ids}); e != nil {
@@ -162,7 +153,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 			if err != nil {
 				return nil, err
 			}
-			if !accepted(input, review, digest) {
+			if val(input.AcknowledgeDigest) != digest {
 				review.Digest = &digest
 				return nil, &warning{review}
 			}

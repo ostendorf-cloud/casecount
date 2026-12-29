@@ -283,7 +283,7 @@ export interface paths {
         head?: never;
         /**
          * Replace a plan and change its state
-         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. After reviewing all conflicts, retry with the same plan and the returned digest in acknowledge_digest. If any product has a next_cursor, use previewJob to review every page. Paginated reviews require acknowledge_digest even after you collect all pages. Only if the initial review has no next_cursor on any product can you send the full review in acknowledge instead.
+         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. After reviewing all conflicts, retry with the same plan and the returned digest in acknowledge_digest. For each product with a next_cursor, use previewJob with the same plan and that cursor to review the next page. If a continuation returns a different digest, restart the review before retrying.
          */
         patch: operations["editJob"];
         trace?: never;
@@ -687,12 +687,11 @@ export interface components {
         /** @description Submission for equipment planning. */
         Submission: {
             /**
-             * @description Digest of the warning accepted by the user. Required to accept a warning if any product has a next_cursor. Omit acknowledge when sending it.
+             * @description Digest returned with the reservation conflict warning. Send it with the same plan after reviewing all conflict pages.
              * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
              */
             acknowledge_digest?: string;
             plan: components["schemas"]["Plan"];
-            acknowledge?: components["schemas"]["Review"];
         };
         /** @description Period for equipment planning. */
         Period: {

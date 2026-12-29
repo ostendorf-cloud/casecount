@@ -95,7 +95,8 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 			problem(w, 403, "forbidden")
 			return
 		}
-		if _, pattern := mux.Handler(r); pattern == "" {
+		_, pattern := mux.Handler(r)
+		if pattern == "" {
 			var methods []string
 			for _, method := range []string{"GET", "HEAD", "POST", "PATCH"} {
 				probe := r.Clone(ctx)
@@ -112,7 +113,14 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 			}
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		limit := int64(32 << 10)
+		switch pattern {
+		case "POST /v1/businesses/{business_id}/jobs",
+			"PATCH /v1/businesses/{business_id}/jobs/{job_id}",
+			"POST /v1/businesses/{business_id}/jobs/{job_id}/preview":
+			limit = 512 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principal{}, user)))
 	})
 }

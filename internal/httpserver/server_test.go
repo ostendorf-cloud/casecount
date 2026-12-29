@@ -154,6 +154,14 @@ func TestRouter(t *testing.T) {
 	request("GET", products+"?cursor=bad", "", 400, "invalid_cursor", nil)
 	request("POST", products, `{"name":"Mixer","tracking":"unit","extra":1}`, 400, "invalid_request", nil)
 	request("POST", products, `{"name":"`+strings.Repeat("x", 121)+`","tracking":"unit"}`, 400, "invalid_request", nil)
+	pad := func(body string, size int) string {
+		t.Helper()
+		if len(body) >= size {
+			t.Fatalf("request has %d bytes, want fewer than %d", len(body), size)
+		}
+		return body + strings.Repeat(" ", size-len(body))
+	}
+	request("POST", products, pad(`{"name":"Normal product","tracking":"unit"}`, (32<<10)+1), 400, "invalid_request", nil)
 	var product gen.Product
 	for range 3 {
 		request("POST", products, `{"name":"Mixer","tracking":"unit"}`, 200, "", &product)
@@ -232,18 +240,18 @@ func TestRouter(t *testing.T) {
 		request("POST", jobs, encode(p), 200, "", &job)
 		return job
 	}
-	save := func(j gen.Job, state gen.PlanState, ack *gen.Review) gen.Job {
+	save := func(j gen.Job, state gen.PlanState, digest *string) gen.Job {
 		t.Helper()
 		j.Review.Plan.State = state
 		var result gen.Job
-		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, Acknowledge: ack}), 200, "", &result)
+		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, AcknowledgeDigest: digest}), 200, "", &result)
 		return result
 	}
-	warn := func(j gen.Job, ack *gen.Review) *gen.Review {
+	warn := func(j gen.Job, digest *string) *gen.Review {
 		t.Helper()
 		j.Review.Plan.State = "confirmed"
 		var problem gen.Problem
-		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, Acknowledge: ack}), 409, "reservation_conflict", &problem)
+		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, AcknowledgeDigest: digest}), 409, "reservation_conflict", &problem)
 		if problem.Review == nil {
 			t.Fatal("missing review")
 		}
@@ -280,20 +288,21 @@ func TestRouter(t *testing.T) {
 		t.Fatal("preview was persisted")
 	}
 	warning := warn(tour, nil)
-	if warning.Availability[0].Issues[0].Kind != "duplicate" {
+	if warning.Digest == nil || warning.Availability[0].Issues[0].Kind != "duplicate" {
 		t.Fatal("expected duplicate with spare capacity")
 	}
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(map[string]any{"plan": warning.Plan, "acknowledge": warning}), 400, "invalid_request", nil)
 	tour.Review.Plan.Lines[0].Quantity = 2
-	warning = warn(tour, warning)
+	warning = warn(tour, warning.Digest)
 	free(1)
 	second = save(second, "canceled", nil)
 	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: warning.Plan, AcknowledgeDigest: warning.Digest}), 409, "reservation_conflict", nil)
-	warning = warn(tour, warning)
+	warning = warn(tour, warning.Digest)
 	if warning.Availability[0].Issues[0].Jobs[0].Id != a.Id {
 		t.Fatal("wrong contributor")
 	}
 	previous := tour.Review.Plan
-	tour = save(tour, "confirmed", warning)
+	tour = save(tour, "confirmed", warning.Digest)
 	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: previous}), 409, "stale_job", nil)
 	free(-1)
 	tour.Review.Plan.Lines[0].Packed = new(true)
@@ -506,7 +515,6 @@ func TestRouter(t *testing.T) {
 	if more.NextCursor != nil || len(more.Issues) != 1 || len(more.Issues[0].Jobs) != 1 || more.Issues[0].Jobs[0].Id != last.Id || *continuation.Digest != *firstPage.Digest {
 		t.Fatal("missing continuation")
 	}
-	warn(extra, firstPage)
 	last.Review.Plan.Name = "Renamed"
 	save(last, "confirmed", nil)
 	retry = gen.Submission{Plan: firstPage.Plan, AcknowledgeDigest: firstPage.Digest}
@@ -526,6 +534,32 @@ func TestRouter(t *testing.T) {
 	if rest.Items[0].NextCursor != nil || len(rest.Items[0].Issues[0].Jobs) != 2 || rest.Items[0].Free != -2 {
 		t.Fatal("incomplete stock impact")
 	}
+	maxPlan := gen.Plan{Name: "Full equipment plan", State: "draft", FirstDay: "2104-01-01", LastDay: "2104-01-01"}
+	for i := range 100 {
+		var item gen.Product
+		request("POST", products, encode(map[string]string{"name": "Case " + strconv.Itoa(i), "tracking": "unit"}), 200, "", &item)
+		unitsPath := products + "/" + item.Id.String() + "/units"
+		request("POST", unitsPath, `{"quantity":100}`, 204, "", nil)
+		var allUnits gen.UnitPage
+		request("GET", unitsPath+"?limit=100", "", 200, "", &allUnits)
+		if len(allUnits.Items) != 100 {
+			t.Fatalf("got %d units for line %d, want 100", len(allUnits.Items), i)
+		}
+		line := gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 100}
+		for _, unit := range allUnits.Items {
+			line.Picks = append(line.Picks, unit.Id)
+		}
+		maxPlan.Lines = append(maxPlan.Lines, line)
+	}
+	maxJob := create(maxPlan)
+	maxPath := jobs + "/" + maxJob.Id.String()
+	maxEdit := gen.Submission{Plan: maxJob.Review.Plan}
+	request("POST", maxPath+"/preview", encode(maxEdit.Plan), 200, "", nil)
+	request("PATCH", maxPath, encode(maxEdit), 200, "", &maxJob)
+	maxEdit.Plan = maxJob.Review.Plan
+	request("POST", jobs, pad(encode(maxPlan), (512<<10)+1), 400, "invalid_request", nil)
+	request("POST", maxPath+"/preview", pad(encode(maxEdit.Plan), (512<<10)+1), 400, "invalid_request", nil)
+	request("PATCH", maxPath, pad(encode(maxEdit), (512<<10)+1), 400, "invalid_request", nil)
 	cfg.Allowed[0] = "removed@example.org"
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 	cfg.Allowed[0] = "crew@example.org"

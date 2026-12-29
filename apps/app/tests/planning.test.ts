@@ -16,14 +16,12 @@ test('retry only the reviewed edit and preserve the draft on failure', () => {
     lines: [],
   }
   const review: Models['Review'] = { plan: { ...plan, state: 'confirmed' }, availability: [] }
-  expect(submission(plan, 'confirmed', review).acknowledge).toEqual(review)
+  expect(submission(plan, 'confirmed', review).acknowledge_digest).toBeUndefined()
   review.digest = 'a'.repeat(64)
   const retry = submission(plan, 'confirmed', review)
-  expect(retry.acknowledge_digest).toBe(review.digest)
-  expect(retry.acknowledge).toBeUndefined()
+  expect(retry).toEqual({ plan: review.plan, acknowledge_digest: review.digest })
   expect(plan.state).toBe('draft')
   plan.name = 'New'
-  expect(submission(plan, 'confirmed', review).acknowledge).toBeUndefined()
   expect(submission(plan, 'confirmed', review).acknowledge_digest).toBeUndefined()
   expect(plan.name).toBe('New')
 })
