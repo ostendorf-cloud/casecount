@@ -99,11 +99,11 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if !fields(&p.Name, p.Place, nil, p.Note) || p.Lines == nil || len(p.Lines) > 100 || !inventory.Dates(p.FirstDay, p.LastDay) {
 			return nil, errInvalid
 		}
-		if p.State != "draft" && p.State != "confirmed" && p.State != "canceled" || key == nil && p.State != "draft" || old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
-			return nil, errInvalid
-		}
 		if val(p.Version) != val(old.Version) {
 			return nil, errStale
+		}
+		if p.State != "draft" && p.State != "confirmed" && p.State != "canceled" || key == nil && p.State != "draft" || old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
+			return nil, errInvalid
 		}
 		var ids []uuid.UUID
 		for _, l := range slices.Concat(old.Lines, p.Lines) {

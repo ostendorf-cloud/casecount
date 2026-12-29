@@ -133,6 +133,31 @@ func TestWarehouse(t *testing.T) {
 	}
 	var other uuid.UUID
 	must(c.Owner.QueryRow(ctx, `WITH person AS (INSERT INTO users(email,name) VALUES('other@example.org','Other') RETURNING id), company AS (INSERT INTO businesses(name) VALUES('Other') RETURNING id) INSERT INTO business_members(business_id,user_id) SELECT company.id,person.id FROM person,company RETURNING user_id`).Scan(&other))
+	var unsafe bool
+	must(c.Owner.QueryRow(ctx, `SELECT has_table_privilege('casecount_app','jobs','DELETE')
+ OR EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
+ AND relname IN ('jobs','packing_lines','packing_picks')
+ AND (has_table_privilege('casecount_accounts',oid,'SELECT,INSERT,UPDATE,DELETE')
+ OR relowner<>current_user::regrole))`).Scan(&unsafe))
+	if unsafe {
+		t.Fatal("unexpected planning privileges")
+	}
+	for _, test := range []struct{ stmt, code string }{
+		{"UPDATE jobs SET name='  '", "23514"},
+		{"UPDATE jobs SET last_day=first_day-1", "23514"},
+		{"UPDATE jobs SET state='unknown'", "23514"},
+		{"UPDATE packing_lines SET quantity=0", "23514"},
+		{"INSERT INTO packing_lines(business_id,job_id,product_id,quantity) SELECT business_id,job_id,product_id,1 FROM packing_lines", "23505"},
+		{"INSERT INTO packing_picks(business_id,line_id,product_id,unit_id) SELECT business_id,line_id,product_id,unit_id FROM packing_picks", "23505"},
+		{"UPDATE packing_picks SET product_id=(SELECT id FROM products WHERE tracking='count')", "23503"},
+		{"UPDATE packing_lines SET business_id=(SELECT id FROM businesses WHERE name='Other')", "23503"},
+	} {
+		_, err := c.Owner.Exec(ctx, test.stmt)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != test.code {
+			t.Fatalf("%s expected %s, got %v", test.stmt, test.code, err)
+		}
+	}
 	if e = q.New(c.App).Admit(ctx, q.AdmitParams{Person: other}); e == nil {
 		t.Fatal("ambiguous admission")
 	}

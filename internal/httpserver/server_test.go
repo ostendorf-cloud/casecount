@@ -262,6 +262,18 @@ func TestRouter(t *testing.T) {
 	plan.FirstDay = start
 	plan.Lines[0].Quantity = 1
 	tour := create(plan)
+	var preview gen.Review
+	proposal := tour.Review.Plan
+	proposal.LastDay = "2099-01-03"
+	request("POST", jobs+"/"+tour.Id.String()+"/preview", encode(proposal), 200, "", &preview)
+	if len(preview.Availability) != 1 || preview.Availability[0].Free != 1 || len(preview.Availability[0].Issues) != 2 {
+		t.Fatalf("bad preview %+v", preview)
+	}
+	var unchanged gen.Job
+	request("GET", jobs+"/"+tour.Id.String(), "", 200, "", &unchanged)
+	if unchanged.Review.Plan.LastDay != end {
+		t.Fatal("preview was persisted")
+	}
 	warning := warn(tour, nil)
 	if warning.Availability[0].Issues[0].Kind != "duplicate" {
 		t.Fatal("expected duplicate with spare capacity")
@@ -274,7 +286,9 @@ func TestRouter(t *testing.T) {
 	if warning.Availability[0].Issues[0].Jobs[0].Id != a.Id {
 		t.Fatal("wrong contributor")
 	}
+	previous := tour.Review.Plan
 	tour = save(tour, "confirmed", warning)
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: previous}), 409, "stale_job", nil)
 	free(-1)
 	tour.Review.Plan.Lines[0].Packed = true
 	tour = save(tour, "confirmed", nil)
@@ -283,6 +297,7 @@ func TestRouter(t *testing.T) {
 	free(-1)
 	var impacted gen.Figures
 	request("PATCH", unit, `{"state":"defective"}`, 200, "", &impacted)
+	request("POST", jobs, encode(plan), 400, "invalid_pick", nil)
 	if len(impacted.Items[0].Issues) < 2 {
 		t.Fatal("lost invalid pick")
 	}
@@ -303,6 +318,10 @@ func TestRouter(t *testing.T) {
 	var cable gen.Product
 	request("POST", products, `{"name":"Cable","tracking":"count"}`, 200, "", &cable)
 	changes := products + "/" + cable.Id.String() + "/stock-changes"
+	bad.Lines = []gen.PackingLine{{ProductId: cable.Id, Quantity: 1, Picks: line.Picks}}
+	request("POST", jobs, encode(bad), 400, "invalid_pick", nil)
+	bad.Lines[0].Quantity = 0
+	request("POST", jobs, encode(bad), 400, "invalid_request", nil)
 	request("POST", changes, `{"delta":1,"reason":"purchase"}`, 204, "", nil)
 	plan.Lines = []gen.PackingLine{{Quantity: 1, ProductId: cable.Id, Picks: []uuid.UUID{}}}
 	first := create(plan)
