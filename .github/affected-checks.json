@@ -37,7 +37,9 @@
     "ruff.toml"
   ],
   "scripts-test": [
-    "**/*.py"
+    "**/*.py",
+    "charts/**",
+    ".github/workflows/release.yaml"
   ],
   "spelling": [
     "**/*.md",
@@ -257,5 +259,33 @@
     "pnpm*",
     "build/docs/**",
     "internal/config/**"
+  ],
+  "chart-docs": [
+    "charts/**"
+  ],
+  "chart-lint": [
+    "charts/**"
+  ],
+  "chart-unittest": [
+    "charts/**",
+    "scripts/install_helm_plugin.py"
+  ],
+  "chart-kubeconform": [
+    "charts/**"
+  ],
+  "chart-install": [
+    "charts/**",
+    "scripts/**",
+    "build/**",
+    "compose.yaml",
+    "cmd/**",
+    "internal/**",
+    "go.*",
+    "apps/app/**",
+    "packages/**",
+    "package.json",
+    "pnpm*",
+    ".dockerignore",
+    "api/**"
   ]
 }

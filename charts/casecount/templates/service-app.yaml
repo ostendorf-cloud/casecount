@@ -1,0 +1,22 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- $values := .Values.app }}
+{{- $ctx := dict "root" . "component" "app" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  {{- with include "casecount.annotations" (dict "root" . "extra" $values.serviceAnnotations) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "casecount.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $values.servicePort }}
+      targetPort: http
+      protocol: TCP

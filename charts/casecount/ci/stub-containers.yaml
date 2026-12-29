@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Elastic-2.0
+- name: issuer
+  image: localhost/casecount-stub:local
+  imagePullPolicy: Never
+  env:
+    - name: CASECOUNT_PUBLIC_URL
+      value: http://127.0.0.1:8080
+    - name: CASECOUNT_OIDC_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef: {name: casecount-oidc, key: clientSecret}
+- name: browser
+  image: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+  imagePullPolicy: IfNotPresent
+  command: ["sleep", "1800"]

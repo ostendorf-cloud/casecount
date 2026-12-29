@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Elastic-2.0
+publicUrl: http://127.0.0.1:8080
+api:
+  allowedEmails: [crew@example.org]
+  oidcIssuer: http://127.0.0.1:8081
+  oidcClientId: casecount
+  databaseUrlSecretName: casecount-database
+  accountsDatabaseUrlSecretName: casecount-database-accounts
+  oidcClientSecretName: casecount-oidc
+  imageRepository: localhost/casecount-api
+  imageTag: local
+  imagePullPolicy: Never
+app:
+  imageRepository: localhost/casecount-app
+  imageTag: local
+  imagePullPolicy: Never
+  behindTlsProxy: false
+migrate:
+  businessName: Demo $(PATH) $$
+  databaseUrlSecretName: casecount-database-owner
+networkPolicyEnabled: true
+networkPolicyIngressFrom:
+  - podSelector: {matchLabels: {role: proxy}}
+networkPolicyMetricsFrom:
+  - podSelector: {matchLabels: {role: metrics}}

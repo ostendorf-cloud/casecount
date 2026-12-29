@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: One origin
+release:
+  name: crew
+values: [../ci/minimal-values.yaml]
+tests:
+  - it: leaves routing and policies off by default
+    templates: [templates/httproute-api.yaml, templates/ingress-app.yaml, templates/networkpolicy-api.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: sends the API prefix unchanged to HTTP only
+    template: templates/httproute-api.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: spec.hostnames, value: [crew.example.org]}
+      - equal:
+          path: spec.rules
+          value:
+            - matches: [{path: {type: PathPrefix, value: /v1}}]
+              backendRefs: [{name: crew-casecount-api, port: 8080}]
+  - it: serves the SPA at the shorter prefix
+    template: templates/httproute-app.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: spec.hostnames, value: [crew.example.org]}
+      - equal: {path: 'spec.rules[0].matches[0].path.value', value: /}
+  - it: uses TLS and the API service on Ingress
+    template: templates/ingress-api.yaml
+    values: [../ci/ingress-values.yaml]
+    asserts:
+      - equal: {path: 'spec.tls[0].hosts', value: [crew.example.org]}
+      - equal: {path: 'spec.rules[0].http.paths[0].path', value: /v1}
+      - equal: {path: 'spec.rules[0].http.paths[0].backend.service.port.name', value: http}
+  - it: uses the same host for the app
+    template: templates/ingress-app.yaml
+    values: [../ci/ingress-values.yaml]
+    asserts:
+      - equal: {path: 'spec.rules[0].host', value: crew.example.org}
+      - equal: {path: 'spec.rules[0].http.paths[0].path', value: /}
+  - it: limits metrics to the scraper
+    template: templates/networkpolicy-api.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: 'spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/component"]', value: test}
+      - equal: {path: 'spec.ingress[1].from[0].podSelector.matchLabels.role', value: proxy}
+      - equal: {path: 'spec.ingress[2].ports[0].port', value: metrics}
+      - equal: {path: 'spec.ingress[2].from[0].podSelector.matchLabels.role', value: metrics}
+  - it: denies metrics without a scraper
+    template: templates/networkpolicy-api.yaml
+    set: {networkPolicyEnabled: true}
+    asserts:
+      - lengthEqual: {path: spec.ingress, count: 2}
+  - it: lets the test pod read app config behind the policy
+    template: templates/networkpolicy-app.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: 'spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/component"]', value: test}
+      - equal: {path: 'spec.ingress[1].from[0].podSelector.matchLabels.role', value: proxy}

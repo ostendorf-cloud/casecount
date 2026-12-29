@@ -24,3 +24,5 @@ Team members sign in, search equipment and record units or changes in quantity. 
 - Each type uses one tracking method.
 - A numbered unit has a condition. Only ready units count as usable.
 - Counted stock comes from a history of changes.
+- Operators can host Casecount on their own server. The browser uses that server for both the app and the API.
+- Casecount supplies images and a Helm chart. The infrastructure repository manages rollout.

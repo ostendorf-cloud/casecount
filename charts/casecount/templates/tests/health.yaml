@@ -1,0 +1,39 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- $values := .Values.api }}
+{{- $ctx := dict "root" . "component" "test" }}
+{{- $service := include "casecount.componentName" (dict "root" . "component" "api") }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  annotations:
+    {{- include "casecount.annotations" (dict "root" . "extra" (dict "helm.sh/hook" "test" "helm.sh/hook-delete-policy" "before-hook-creation")) | nindent 4 }}
+spec:
+  # A Service takes a moment to route to a new pod, so a failed check runs again. A real failure ends at the timeout of `helm test`.
+  restartPolicy: OnFailure
+  automountServiceAccountToken: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with include "casecount.podSecurityContext" $values }}
+  securityContext:
+    {{- . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: healthcheck
+      image: "docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+      args:
+        - --fail-early
+        - --fail
+        - --silent
+        - --header
+        - {{ printf "Host: %s" (include "casecount.host" .) | quote }}
+        - {{ printf "http://%s:%d/readyz" $service (int $values.servicePort) | quote }}
+        - {{ printf "http://%s:%d/config.json" (include "casecount.componentName" (dict "root" . "component" "app")) (int .Values.app.servicePort) | quote }}
+      {{- with include "casecount.securityContext" $values }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}

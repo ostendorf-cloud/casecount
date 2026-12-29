@@ -20,7 +20,7 @@ Casecount tracks equipment for event crews. `CONCEPT.md` says what it does and w
 
 ## Components
 
-A feature covers the OpenAPI contract and both generated clients, Go server, database migrations and queries, web app in English and German, Compose and images, tests, README.md and CONCEPT.md. Update the English pages in `docs/` and German pages in `docs/de/` together, including the settings reference. Run `check:docs-i18n`, `check:docs-links`, `check:docs-build`, `check:docs-lint`, `check:docs-test`, `check:docs-typecheck` and `check:go-test` with Task. The Go tests compare both settings tables with the loader.
+A feature covers the OpenAPI contract and both generated clients, Go server, database migrations and queries, web app in English and German, Compose and images, the Helm chart and release workflow, tests, README.md and CONCEPT.md. Update the English pages in `docs/` and German pages in `docs/de/` together, including the settings reference. Run `check:docs-i18n`, `check:docs-links`, `check:docs-build`, `check:docs-lint`, `check:docs-test`, `check:docs-typecheck` and `check:go-test` with Task. The Go tests compare both settings tables with the loader.
 
 ## Constraints
 
@@ -28,3 +28,9 @@ A feature covers the OpenAPI contract and both generated clients, Go server, dat
 - The migration role owns the tables. The API and accounts-go have separate serving roles.
 - The browser uses its own origin. Keep the stub confined to development and tests.
 - See [the stock decision](decisions/0001-stock-is-units-or-counted-changes.md) before changing quantities or adding reservations.
+
+## Deployment
+
+- Keep chart settings, probes and external Secret references aligned with the API and static server. Only the migration hook gets the owner URL.
+- Run `task generate:chart` after editing values. Run `check:chart-lint`, `check:chart-unittest`, `check:chart-kubeconform` and `check:chart-docs` with Task. CI runs `check:chart-install` on privileged k3s.
+- Release only the API and app images and the chart. Rollout belongs to infrastructure.

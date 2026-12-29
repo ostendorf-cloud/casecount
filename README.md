@@ -69,3 +69,26 @@ Use PostgreSQL 18. Create the roles in [roles.sql](build/postgres/roles.sql) for
 ## 🛠️ Development
 
 Run `task dev` for the API on loopback port 8080 with reload and `task dev:web` in another terminal for Nuxt on port 3000. Stop the built stack first. See [Contributing](CONTRIBUTING.md) for checks.
+
+## Self-hosting
+
+The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, the allowed email addresses, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
+
+## Releases
+
+Before the first release, confirm installation in a real cluster and access for the release GitHub App. Configure `GH_APP_RELEASE_CLIENT_ID` and `GH_APP_RELEASE_PRIVATE_KEY` with write access to contents, issues and pull requests. Merging the release-me pull request approves the release. The main workflow builds the API and app for Linux amd64 and arm64 with provenance and SBOMs. It signs both indexes and the OCI chart with Cosign before publishing the draft. To resume an interrupted release, run the release workflow on main with the existing release tag. It preserves published versions.
+
+After the first release, make all three packages public. In a shell without registry credentials, set `VERSION` to the release version without the leading v and verify anonymous access, both platforms and signatures. Compare the signed digests with those reported by Docker and Helm.
+
+```sh
+registry=ghcr.io/ostendorf-cloud
+for component in api app; do
+  docker buildx imagetools inspect "$registry/casecount-$component:$VERSION"
+done
+helm pull "oci://$registry/charts/casecount" --version "$VERSION"
+for package in casecount-api casecount-app charts/casecount; do
+  cosign verify "$registry/$package:$VERSION" \
+    --certificate-identity https://github.com/ostendorf-cloud/casecount/.github/workflows/release.yaml@refs/heads/main \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+done
+```

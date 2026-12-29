@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: Casecount workloads
+values: [../ci/minimal-values.yaml]
+chart:
+  appVersion: 1.2.3
+tests:
+  - it: keeps serving credentials in the API
+    template: templates/deployment-api.yaml
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].image', value: 'ghcr.io/ostendorf-cloud/casecount-api:1.2.3'}
+      - equal: {path: 'spec.template.spec.containers[0].env[10].valueFrom.secretKeyRef', value: {name: casecount-database, key: url}}
+      - equal: {path: 'spec.template.spec.containers[0].env[11].valueFrom.secretKeyRef', value: {name: casecount-database-accounts, key: url}}
+      - equal: {path: 'spec.template.spec.containers[0].env[12].valueFrom.secretKeyRef', value: {name: casecount-oidc, key: clientSecret}}
+      - lengthEqual: {path: 'spec.template.spec.containers[0].env', count: 13}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL]}
+      - equal: {path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /readyz}
+      - equal: {path: 'spec.template.spec.containers[0].livenessProbe.httpGet.path', value: /healthz}
+      - equal: {path: 'spec.template.spec.containers[0].startupProbe.httpGet.httpHeaders[0]', value: {name: Host, value: crew.example.org}}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 35}
+  - it: uses only public runtime settings
+    template: templates/deployment-app.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].image', value: 'ghcr.io/ostendorf-cloud/casecount-app:custom'}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: STATIC_SERVER_LISTEN_ADDR, value: ':8080'}
+            - {name: STATIC_SERVER_PUBLIC_URL, value: 'https://crew.example.org'}
+            - {name: STATIC_SERVER_VAR_API_URL, value: 'https://crew.example.org'}
+            - {name: STATIC_SERVER_VAR_IMPRINT_URL, value: 'https://crew.example.org/imprint'}
+            - {name: STATIC_SERVER_VAR_PRIVACY_URL, value: 'https://crew.example.org/privacy'}
+            - {name: STATIC_SERVER_BEHIND_TLS_PROXY, value: 'true'}
+  - it: migrates before workloads with just the owner and business
+    template: templates/job-migrate.yaml
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: 'pre-install,pre-upgrade'}
+      - equal: {path: 'metadata.annotations["helm.sh/hook-delete-policy"]', value: 'before-hook-creation,hook-succeeded'}
+      - equal: {path: spec.backoffLimit, value: 2}
+      - equal: {path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false}
+      - equal: {path: 'spec.template.spec.containers[0].args', value: [migrate]}
+      - equal: {path: 'spec.template.spec.containers[0].image', value: 'ghcr.io/ostendorf-cloud/casecount-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: CASECOUNT_MIGRATE_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: casecount-database-owner, key: url}
+            - {name: CASECOUNT_BUSINESS_NAME, value: Demo}
+  - it: escapes dollars in literal business names
+    template: templates/job-migrate.yaml
+    set:
+      migrate.businessName: 'Demo $(PATH) $$'
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[1].value', value: 'Demo $$(PATH) $$$$'}
+  - it: keeps a custom port in the origin, allowed hosts and probes
+    template: templates/deployment-api.yaml
+    set:
+      publicUrl: https://crew.example.org:8443
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[0].value', value: 'https://crew.example.org:8443'}
+      - equal: {path: 'spec.template.spec.containers[0].env[1].value', value: 'crew.example.org:8443'}
+      - equal: {path: 'spec.template.spec.containers[0].startupProbe.httpGet.httpHeaders[0].value', value: 'crew.example.org:8443'}

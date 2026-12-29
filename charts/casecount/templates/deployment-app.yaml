@@ -1,0 +1,98 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- $values := .Values.app }}
+{{- $ctx := dict "root" . "component" "app" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  {{- with include "casecount.annotations" (dict "root" .) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "casecount.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with include "casecount.annotations" (dict "root" . "extra" $values.podAnnotations) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "casecount.labels" (dict "root" . "component" "app" "extra" $values.podLabels) | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "casecount.serviceAccountName" (dict "root" . "component" "app" "values" $values) | quote }}
+      automountServiceAccountToken: false
+      {{- with include "casecount.podSecurityContext" $values }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: app
+          image: {{ include "casecount.image" (dict "root" . "values" $values) | quote }}
+          imagePullPolicy: {{ $values.imagePullPolicy }}
+          {{- with include "casecount.securityContext" $values }}
+          securityContext:
+            {{- . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: STATIC_SERVER_LISTEN_ADDR
+              value: ":8080"
+            - name: STATIC_SERVER_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: STATIC_SERVER_VAR_API_URL
+              value: {{ .Values.publicUrl | quote }}
+            {{- with $values.imprintUrl }}
+            - name: STATIC_SERVER_VAR_IMPRINT_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $values.privacyUrl }}
+            - name: STATIC_SERVER_VAR_PRIVACY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: STATIC_SERVER_BEHIND_TLS_PROXY
+              value: {{ $values.behindTlsProxy | quote }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- with $values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "casecount.scheduling" $values }}
+      {{- . | nindent 6 }}
+      {{- end }}
