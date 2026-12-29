@@ -23,8 +23,9 @@ CROSS JOIN LATERAL (
  WHERE business_id=p.business_id AND product_id=p.id
 ) c
 WHERE p.business_id=$1 AND p.id>sqlc.arg(after_id)::uuid
+AND (coalesce(cardinality(sqlc.arg(ids)::uuid[]),0)=0 OR p.id=ANY(sqlc.arg(ids)))
 AND (sqlc.narg(target)::uuid IS NULL OR p.id=sqlc.narg(target))
-AND (sqlc.narg(target)::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=sqlc.arg(archived)::boolean)
+AND (cardinality(sqlc.arg(ids))>0 OR sqlc.narg(target)::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=sqlc.arg(archived)::boolean)
 AND (sqlc.arg(kind)::text='' OR p.tracking=sqlc.arg(kind))
 AND (strpos(lower(p.name),lower(sqlc.arg(search)::text))>0 OR strpos(lower(p.manufacturer),lower(sqlc.arg(search)))>0 OR strpos(lower(p.category),lower(sqlc.arg(search)))>0)
 ORDER BY p.id LIMIT sqlc.arg(page_size);

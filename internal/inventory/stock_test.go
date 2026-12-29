@@ -75,9 +75,29 @@ func TestWarehouse(t *testing.T) {
 		}
 		return nil
 	}))
+	var job uuid.UUID
+	must(run(func(tx *q.Queries) error {
+		j, e := tx.NewJob(ctx, q.NewJobParams{BusinessID: b, Name: "Show", State: "draft", FirstDay: "2027-01-01", LastDay: "2027-01-01"})
+		if e != nil {
+			return e
+		}
+		job = j.ID
+		units, e := tx.Units(ctx, q.UnitsParams{BusinessID: b, ProductID: u, Limit: 4})
+		if e != nil {
+			return e
+		}
+		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
+	}))
 	must(db.Migrate(ctx, c.Owner, "Demo", true))
 	must(db.Migrate(ctx, c.Owner, "Demo", false))
 	must(run(func(tx *q.Queries) error {
+		lines, e := tx.Lines(ctx, q.LinesParams{BusinessID: b, JobID: job})
+		if e != nil {
+			return e
+		}
+		if len(lines) != 1 || !lines[0].Packed || len(lines[0].Picks) != 1 {
+			t.Fatal("lost packing list")
+		}
 		rows, e := tx.Products(ctx, q.ProductsParams{BusinessID: b, PageSize: 10})
 		if e != nil {
 			return e
@@ -121,6 +141,7 @@ func TestWarehouse(t *testing.T) {
 			return e
 		}
 		for stmt, want := range map[string]int64{
+			"SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
 			"SELECT id FROM users":             1,
 			"SELECT id FROM businesses":        1,
 			"SELECT id FROM business_members":  1,

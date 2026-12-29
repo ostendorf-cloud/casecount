@@ -342,21 +342,23 @@ CROSS JOIN LATERAL (
  WHERE business_id=p.business_id AND product_id=p.id
 ) c
 WHERE p.business_id=$1 AND p.id>$2::uuid
-AND ($3::uuid IS NULL OR p.id=$3)
-AND ($3::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=$4::boolean)
-AND ($5::text='' OR p.tracking=$5)
-AND (strpos(lower(p.name),lower($6::text))>0 OR strpos(lower(p.manufacturer),lower($6))>0 OR strpos(lower(p.category),lower($6))>0)
-ORDER BY p.id LIMIT $7
+AND (coalesce(cardinality($3::uuid[]),0)=0 OR p.id=ANY($3))
+AND ($4::uuid IS NULL OR p.id=$4)
+AND (cardinality($3)>0 OR $4::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=$5::boolean)
+AND ($6::text='' OR p.tracking=$6)
+AND (strpos(lower(p.name),lower($7::text))>0 OR strpos(lower(p.manufacturer),lower($7))>0 OR strpos(lower(p.category),lower($7))>0)
+ORDER BY p.id LIMIT $8
 `
 
 type ProductsParams struct {
-	BusinessID uuid.UUID  `json:"business_id"`
-	AfterID    uuid.UUID  `json:"after_id"`
-	Target     *uuid.UUID `json:"target"`
-	Archived   bool       `json:"archived"`
-	Kind       string     `json:"kind"`
-	Search     string     `json:"search"`
-	PageSize   int32      `json:"page_size"`
+	BusinessID uuid.UUID   `json:"business_id"`
+	AfterID    uuid.UUID   `json:"after_id"`
+	Ids        []uuid.UUID `json:"ids"`
+	Target     *uuid.UUID  `json:"target"`
+	Archived   bool        `json:"archived"`
+	Kind       string      `json:"kind"`
+	Search     string      `json:"search"`
+	PageSize   int32       `json:"page_size"`
 }
 
 type ProductsRow struct {
@@ -375,6 +377,7 @@ func (q *Queries) Products(ctx context.Context, arg ProductsParams) ([]ProductsR
 	rows, err := q.db.Query(ctx, products,
 		arg.BusinessID,
 		arg.AfterID,
+		arg.Ids,
 		arg.Target,
 		arg.Archived,
 		arg.Kind,
