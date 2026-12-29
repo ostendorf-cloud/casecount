@@ -162,9 +162,20 @@ func TestRouter(t *testing.T) {
 		t.Fatal("missing units")
 	}
 	request("PATCH", path, `{"tracking":"count"}`, 409, "conflict", nil)
+	unit := "/v1/businesses/" + me.Businesses[0].Id.String() + "/units/" + units.Items[0].Id.String()
+	request("PATCH", unit, `{"state":"retired"}`, 204, "", nil)
 	request("POST", path+"/archive", "", 204, "", nil)
 	request("POST", path+"/units", `{"quantity":1}`, 409, "archived", nil)
+	request("PATCH", unit, `{"state":"ready"}`, 409, "archived", nil)
+	request("PATCH", unit, `{"state":"defective"}`, 409, "archived", nil)
+	request("PATCH", unit, `{"note":"Stored"}`, 204, "", nil)
+	request("GET", path, "", 200, "", &product)
+	if product.Owned != 2 {
+		t.Fatal("archived stock increased")
+	}
 	request("POST", path+"/restore", "", 204, "", nil)
+	request("PATCH", unit, `{"state":"ready"}`, 204, "", nil)
+	product = gen.Product{}
 	request("GET", path, "", 200, "", &product)
 	if product.Owned != 3 || product.ArchivedAt != nil {
 		t.Fatal("restore lost stock")

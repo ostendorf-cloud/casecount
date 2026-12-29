@@ -55,6 +55,11 @@ INSERT INTO units(business_id,product_id,number) SELECT $1,$2,generate_series(sq
 -- name: Units :many
 SELECT id,number,serial_number,note,state FROM units WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
 
+-- name: LockUnit :one
+SELECT u.state,p.archived_at FROM units u
+JOIN products p ON p.business_id=u.business_id AND p.id=u.product_id
+WHERE u.business_id=$1 AND u.id=$2 FOR UPDATE OF p,u;
+
 -- name: EditUnit :one
 UPDATE units SET serial_number=coalesce(sqlc.narg(serial_number),serial_number),note=coalesce(sqlc.narg(note),note),
 state=coalesce(sqlc.narg(state),state),updated_at=now() WHERE business_id=$1 AND id=$2 RETURNING product_id;

@@ -147,6 +147,15 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if v.State != nil && *v.State != "ready" && *v.State != "defective" && *v.State != "retired" {
 			return nil, errInvalid
 		}
+		if v.State != nil && *v.State != "retired" {
+			unit, err := tx.LockUnit(r.Context(), q.LockUnitParams{BusinessID: b, ID: id})
+			if err != nil {
+				return nil, err
+			}
+			if unit.State == "retired" && unit.ArchivedAt != nil {
+				return nil, inventory.ErrArchived
+			}
+		}
 		_, e := tx.EditUnit(r.Context(), q.EditUnitParams{BusinessID: b, ID: id, SerialNumber: v.SerialNumber, Note: v.Note, State: (*string)(v.State)})
 		return nil, e
 	})

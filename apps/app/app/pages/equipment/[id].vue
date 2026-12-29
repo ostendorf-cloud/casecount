@@ -10,6 +10,12 @@ const editing = ref(false)
 const quantity = ref(1)
 const selected = ref<Models['Unit']>()
 const entry = reactive<Models['NewChange']>({ delta: 1, reason: 'purchase', note: '' })
+watchEffect(() => {
+  const draft = selected.value
+  if (!draft || !item.value?.archived_at) return
+  const unit = data.value?.units.find((unit) => unit.id === draft.id)
+  if (unit?.state === 'retired') draft.state = 'retired'
+})
 async function update(body: Models['NewProduct']) {
   await product(body)
   if (message.value === 'saved') editing.value = false
@@ -74,7 +80,7 @@ async function record() {
             <label>{{ t('serial') }}<input v-model="selected.serial_number" maxlength="120" /></label>
             <label
               >{{ t('state')
-              }}<select v-model="selected.state">
+              }}<select v-model="selected.state" :disabled="!!item.archived_at && unit.state === 'retired'">
                 <option v-for="state in ['ready', 'defective', 'retired']" :key="state" :value="state">
                   {{ t(state) }}
                 </option>
