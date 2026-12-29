@@ -84,6 +84,8 @@
   "cancelJob": "Auftrag stornieren",
   "reopen": "Als Entwurf öffnen",
   "invalid_pick": "Prüfe die Auswahl der Einheiten und die Menge.",
+  "conflictsChanged": "Die Verfügbarkeit hat sich geändert. Prüfe die Packliste noch einmal, bevor du den Auftrag bestätigst.",
+  "reviewAgain": "Verfügbarkeit erneut prüfen",
   "stale_job": "Der Auftrag wurde geändert. Lade die Seite vor dem Speichern neu.",
   "impact": "Konflikte ab heute"
 }

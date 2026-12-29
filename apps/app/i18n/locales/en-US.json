@@ -84,6 +84,8 @@
   "cancelJob": "Cancel job",
   "reopen": "Reopen as draft",
   "invalid_pick": "Check unit selection and quantity.",
+  "conflictsChanged": "Availability changed. Check your packing list again before confirming.",
+  "reviewAgain": "Check availability again",
   "stale_job": "The job changed. Reload before saving.",
   "impact": "Conflicts from today onward"
 }

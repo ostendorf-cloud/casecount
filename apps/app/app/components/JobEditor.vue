@@ -59,8 +59,9 @@ watch(
   },
 )
 let revision = 0
+const previewRequest = ref(0)
 watch(
-  plan,
+  [plan, previewRequest],
   (_, __, cleanup) => {
     const current = ++revision
     currentFigures.value = false
@@ -133,7 +134,7 @@ async function moreIssues(item: Models['Availability'], cursor: string) {
   if (review && review.digest !== page.digest) {
     issue.value = undefined
     currentFigures.value = false
-    message.value = 'stale_job'
+    message.value = 'conflictsChanged'
     return
   }
   figures.value = extendIssues(figures.value, item, page.availability)
@@ -229,6 +230,9 @@ function toggle(line: Models['PackingLine'], id: string) {
         <UiButton v-else :disabled="busy || !valid" @click="save('draft')">{{ t('reopen') }}</UiButton>
       </div>
       <p v-if="message" :role="message === 'saved' ? 'status' : 'alert'">{{ t(message) }}</p>
+      <UiButton v-if="message === 'conflictsChanged'" @click="previewRequest++">{{
+        t('reviewAgain')
+      }}</UiButton>
       <details>
         <summary>{{ t('addLine') }}</summary>
         <label>{{ t('search') }}<input v-model="search" type="search" maxlength="120" /></label>

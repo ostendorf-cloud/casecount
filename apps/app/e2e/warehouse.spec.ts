@@ -191,6 +191,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await button('save').click()
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(label('place')).toHaveValue('Hall A')
+    let firstWarning = true
     await page.route(
       '**/jobs/*',
       async (r) => {
@@ -209,12 +210,28 @@ for (const locale of ['en-US', 'de-DE'] as const) {
         await page.route('**/preview?cursor=*', (route) => route.fulfill({ json: continuation }), {
           times: 1,
         })
+        if (firstWarning) {
+          json.review.digest = '0'.repeat(64)
+          firstWarning = false
+        }
         json.review.availability[0].next_cursor = 'another'
         await r.fulfill({ response, json })
       },
-      { times: 1 },
+      { times: 2 },
     )
     await button('confirm').click()
+    await expect(button('proceed')).toBeDisabled()
+    await button('next').click()
+    await expect(button('proceed')).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveText(labels.conflictsChanged)
+    await expect(label('quantity')).toHaveValue('15')
+    await expect(label('place')).toHaveValue('Hall A')
+    await button('reviewAgain').click()
+    await expect(page.getByText(labels.shortage.replace('{n}', '3'), { exact: true })).toBeVisible()
+    await expect(button('proceed')).toHaveCount(0)
+    const retry = page.waitForRequest((request) => request.method() === 'PATCH')
+    await button('confirm').click()
+    expect(Object.keys((await retry).postDataJSON())).toEqual(['plan'])
     await expect(button('proceed')).toBeDisabled()
     await button('next').click()
     await expect(page.getByRole('link', { name: /Opening/ })).toBeVisible()
