@@ -16,6 +16,7 @@ export default defineNuxtConfig({
     typeCheck: false,
   },
 
+  dir: { public: process.env.NODE_ENV === 'development' ? 'dev-public' : 'public' },
   devServer: {
     host: '127.0.0.1',
     port: 3000,

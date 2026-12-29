@@ -48,5 +48,151 @@
     "**/*.md",
     "**/*.yaml",
     "**/*.json"
+  ],
+  "api-lint": [
+    "api/**"
+  ],
+  "generate": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-lint": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-test": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-vuln": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "web-build": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-e2e": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-format": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-generate": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-i18n": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-lint": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-test": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-typecheck": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "image-build": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json",
+    "compose.yaml",
+    "build/**",
+    ".dockerignore"
+  ],
+  "image-run": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json",
+    "compose.yaml",
+    "build/**",
+    ".dockerignore"
   ]
 }

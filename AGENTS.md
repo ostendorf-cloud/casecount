@@ -10,13 +10,20 @@ Casecount tracks equipment for event crews. `CONCEPT.md` says what it does and w
 
 - `task setup`: install the pinned tools and switch on the git hooks.
 - `task check`: every check, in parallel. `task --list` names them, one `check:<name>` each.
-- `task fmt`: format the Python code.
+- `task fmt`: format Go, Python and the web app.
 - `task gitignore:sync`: render the managed region of the `.gitignore` again.
+- `task generate` updates sqlc, Go API bindings and TypeScript types.
+- `task dev` and `task dev:web` run the API and Nuxt with reload.
+- `task up` builds and starts the Compose stack. `task down` keeps the volume.
+- `task build` builds the binaries and the static site. `task image` builds the local images.
 
-## Rules
+## Components
 
-- `.claude/settings.json` enables two plugins: `ostendorf-cloud-skills` holds the general rules, `skills-ostendorf-cloud` the rules that need the owner's own tools and files.
-- The repository was made from the template `scaffold`.
-- Every script is Python, standard library only, with a test in `tests/`.
-- CI runs one job per check on `ubuntu-latest`. A new check is a task, a job and an entry in `.github/affected-checks.json`.
-- No `CHANGELOG.md`: release-me writes it.
+A feature covers the OpenAPI contract and both generated clients, Go server, database migrations and queries, web app in English and German, Compose and images, tests, README.md and CONCEPT.md. Keep the settings reference in README.md.
+
+## Constraints
+
+- Use `db.InUserTx` for warehouse operations. Filter by business as well.
+- The migration role owns the tables. The API and accounts-go have separate serving roles.
+- The browser uses its own origin. Keep the stub confined to development and tests.
+- See [the stock decision](decisions/0001-stock-is-units-or-counted-changes.md) before changing quantities or adding reservations.
