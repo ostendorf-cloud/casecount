@@ -50,6 +50,10 @@ class Values(unittest.TestCase):
                 {"app": {"extraEnv": []}},
                 {"migrate": {"databaseUrlSecretName": ""}},
                 {"migrate": {"databaseUrlSecretKey": "..bad"}},
+                {"migrate": {"databaseUrlSecretKey": "."}},
+                {"api": {"databaseUrlSecretKey": "."}},
+                {"api": {"accountsDatabaseUrlSecretKey": "."}},
+                {"api": {"oidcClientSecretKey": "."}},
                 {"migrate": {"businessName": "  "}},
             ]
         ):

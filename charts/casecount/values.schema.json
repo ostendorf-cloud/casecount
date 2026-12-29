@@ -293,7 +293,7 @@
           "pattern": "^[a-zA-Z0-9_.-]+$",
           "maxLength": 253,
           "not": {
-            "pattern": "^\\.\\."
+            "pattern": "^\\.(\\.|$)"
           }
         },
         "accountsDatabaseUrlSecretName": {
@@ -306,7 +306,7 @@
           "pattern": "^[a-zA-Z0-9_.-]+$",
           "maxLength": 253,
           "not": {
-            "pattern": "^\\.\\."
+            "pattern": "^\\.(\\.|$)"
           }
         },
         "oidcClientSecretName": {
@@ -319,7 +319,7 @@
           "pattern": "^[a-zA-Z0-9_.-]+$",
           "maxLength": 253,
           "not": {
-            "pattern": "^\\.\\."
+            "pattern": "^\\.(\\.|$)"
           }
         },
         "shutdownTimeoutSeconds": {
@@ -605,7 +605,7 @@
           "pattern": "^[a-zA-Z0-9_.-]+$",
           "maxLength": 253,
           "not": {
-            "pattern": "^\\.\\."
+            "pattern": "^\\.(\\.|$)"
           }
         },
         "deadlineSeconds": {
