@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Elastic-2.0 */
+:root {
+  --duxt-preset-primary: oklch(0.48 0.13 255);
+}
+.dark {
+  --duxt-preset-primary: oklch(0.72 0.11 255);
+}

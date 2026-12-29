@@ -74,7 +74,8 @@
     "cmd/**",
     "internal/**",
     "sqlc.yaml",
-    "build/postgres/**"
+    "build/postgres/**",
+    "docs/**"
   ],
   "go-vuln": [
     "api/**",
@@ -176,7 +177,8 @@
     ".prettierrc.json",
     "compose.yaml",
     "build/**",
-    ".dockerignore"
+    ".dockerignore",
+    "docs/**"
   ],
   "image-run": [
     "api/**",
@@ -193,6 +195,67 @@
     ".prettierrc.json",
     "compose.yaml",
     "build/**",
-    ".dockerignore"
+    ".dockerignore",
+    "docs/**"
+  ],
+  "docs-build": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
+  ],
+  "docs-i18n": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
+  ],
+  "docs-links": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
+  ],
+  "docs-lint": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
+  ],
+  "docs-test": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
+  ],
+  "docs-typecheck": [
+    "docs/**",
+    "apps/docs/**",
+    "packages/version.ts",
+    "api/openapi.yaml",
+    "package.json",
+    "pnpm*",
+    "build/docs/**",
+    "internal/config/**"
   ]
 }

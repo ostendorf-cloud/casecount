@@ -16,3 +16,8 @@
 **/dist
 **/test-results
 **/.env*
+!docs
+!api/openapi.yaml
+!build/docs/build.env
+!build/docs/static-server.yaml
+**/.data
