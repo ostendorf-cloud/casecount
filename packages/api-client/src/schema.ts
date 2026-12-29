@@ -283,7 +283,7 @@ export interface paths {
         head?: never;
         /**
          * Replace a plan and change its state
-         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. Retry a conflict with the same plan and the returned digest in acknowledge_digest. Clients can also send the full review in acknowledge.
+         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. After reviewing all conflicts, retry with the same plan and the returned digest in acknowledge_digest. If any product has a next_cursor, use previewJob to review every page. Paginated reviews require acknowledge_digest even after you collect all pages. Only if the initial review has no next_cursor on any product can you send the full review in acknowledge instead.
          */
         patch: operations["editJob"];
         trace?: never;
@@ -299,7 +299,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a packing list without saving
-         * @description Preview a packing list without saving for the current business. Only confirmed jobs reserve quantities.
+         * @description Preview a packing list without saving for the current business. Only confirmed jobs reserve quantities. For each product with a next_cursor in a conflict response, send that value as cursor and the unchanged review.plan as the request body. Repeat with each new next_cursor for that product until none remains. Compare each page's digest with the original review.digest. If it changes, discard all pages and restart the review by submitting the plan to editJob without acknowledgment.
          */
         post: operations["previewJob"];
         delete?: never;
@@ -687,7 +687,7 @@ export interface components {
         /** @description Submission for equipment planning. */
         Submission: {
             /**
-             * @description Digest of the warning accepted by the user. Omit acknowledge when sending it.
+             * @description Digest of the warning accepted by the user. Required to accept a warning if any product has a next_cursor. Omit acknowledge when sending it.
              * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
              */
             acknowledge_digest?: string;

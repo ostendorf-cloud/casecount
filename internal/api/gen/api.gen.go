@@ -649,7 +649,7 @@ type Submission struct {
 	// Acknowledge Review for equipment planning.
 	Acknowledge *Review `json:"acknowledge,omitempty"`
 
-	// AcknowledgeDigest Digest of the warning accepted by the user. Omit acknowledge when sending it.
+	// AcknowledgeDigest Digest of the warning accepted by the user. Required to accept a warning if any product has a next_cursor. Omit acknowledge when sending it.
 	//
 	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 	AcknowledgeDigest *string `json:"acknowledge_digest,omitempty"`
