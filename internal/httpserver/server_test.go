@@ -140,6 +140,12 @@ func TestRouter(t *testing.T) {
 	var foreign uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO businesses(name) VALUES('Other') RETURNING id").Scan(&foreign))
 	request("GET", "/v1/businesses/"+foreign.String()+"/products", "", 404, "not_found", nil)
+	var foreignProduct, foreignUnit uuid.UUID
+	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO products(business_id,name,manufacturer,category,description,tracking) VALUES($1,'Reserved','','','','unit') RETURNING id", foreign).Scan(&foreignProduct))
+	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO units(business_id,product_id,number) VALUES($1,$2,1) RETURNING id", foreign, foreignProduct).Scan(&foreignUnit))
+	request("GET", products+"/"+foreignProduct.String(), "", 404, "not_found", nil)
+	request("POST", products+"/"+foreignProduct.String()+"/units", `{"quantity":1}`, 404, "not_found", nil)
+	request("PATCH", "/v1/businesses/"+me.Businesses[0].Id.String()+"/units/"+foreignUnit.String(), `{"state":"ready"}`, 404, "not_found", nil)
 	request("GET", products+"?cursor=bad", "", 400, "invalid_cursor", nil)
 	request("POST", products, `{"name":"Mixer","tracking":"unit","extra":1}`, 400, "invalid_request", nil)
 	request("POST", products, `{"name":"`+strings.Repeat("x", 121)+`","tracking":"unit"}`, 400, "invalid_request", nil)
@@ -154,6 +160,14 @@ func TestRouter(t *testing.T) {
 	request("GET", path+"/units", "", 200, "", &units)
 	if len(units.Items) != 3 {
 		t.Fatal("missing units")
+	}
+	request("PATCH", path, `{"tracking":"count"}`, 409, "conflict", nil)
+	request("POST", path+"/archive", "", 204, "", nil)
+	request("POST", path+"/units", `{"quantity":1}`, 409, "archived", nil)
+	request("POST", path+"/restore", "", 204, "", nil)
+	request("GET", path, "", 200, "", &product)
+	if product.Owned != 3 || product.ArchivedAt != nil {
+		t.Fatal("restore lost stock")
 	}
 	seen := map[uuid.UUID]bool{}
 	next := ""

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ostendorf-cloud/casecount/internal/db"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
@@ -99,14 +100,15 @@ func TestWarehouse(t *testing.T) {
 	if bad != 0 {
 		t.Fatal("missing forced RLS")
 	}
-	for i, stmt := range []string{"INSERT INTO units(business_id,product_id,number) VALUES($1,$2,99)", "INSERT INTO stock_changes(business_id,product_id,delta,reason,created_by) VALUES($1,$2,2,'loss',(SELECT id FROM users LIMIT 1))"} {
+	for i, stmt := range []string{"INSERT INTO units(business_id,product_id,number) VALUES($1,$2,99)", "INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,2,'loss','',(SELECT id FROM users LIMIT 1))"} {
 		id := p
 		if i == 1 {
 			id = u
 		}
 		_, err := c.Owner.Exec(ctx, stmt, b, id)
-		if err == nil {
-			t.Fatal("wrong tracking accepted")
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "23503" {
+			t.Fatalf("expected tracking foreign key, got %v", err)
 		}
 	}
 	var other uuid.UUID
@@ -118,15 +120,55 @@ func TestWarehouse(t *testing.T) {
 		if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", other.String()); e != nil {
 			return e
 		}
-		for _, stmt := range []string{"SELECT id FROM businesses WHERE id=$1", "SELECT id FROM business_members WHERE business_id=$1", "SELECT id FROM products WHERE business_id=$1", "SELECT id FROM units WHERE business_id=$1", "SELECT id FROM stock_changes WHERE business_id=$1", "UPDATE businesses SET next_unit_number=3 WHERE id=$1", "UPDATE products SET name='Other' WHERE business_id=$1", "UPDATE units SET note='Other' WHERE business_id=$1"} {
-			tag, e := tx.Exec(ctx, stmt, b)
+		for stmt, want := range map[string]int64{
+			"SELECT id FROM users":             1,
+			"SELECT id FROM businesses":        1,
+			"SELECT id FROM business_members":  1,
+			"SELECT id FROM products":          0,
+			"SELECT id FROM units":             0,
+			"SELECT id FROM stock_changes":     0,
+			"UPDATE products SET name='Other'": 0,
+			"UPDATE units SET note='Other'":    0,
+		} {
+			tag, e := tx.Exec(ctx, stmt)
 			if e != nil {
 				return e
 			}
-			if tag.RowsAffected() != 0 {
-				t.Fatal(stmt)
+			if tag.RowsAffected() != want {
+				t.Fatalf("%s affected %d rows", stmt, tag.RowsAffected())
 			}
+		}
+		tag, e := tx.Exec(ctx, "UPDATE businesses SET next_unit_number=3 WHERE id=$1", b)
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() != 0 {
+			t.Fatal("foreign business changed")
 		}
 		return nil
 	}))
+
+	for _, test := range []struct {
+		stmt string
+		args []any
+	}{
+		{"INSERT INTO business_members(business_id,user_id) VALUES($1,$2)", []any{b, other}},
+		{"INSERT INTO products(business_id,name,tracking,manufacturer,category,description) VALUES($1,'Mixer','unit','','','')", []any{b}},
+		{"INSERT INTO units(business_id,product_id,number) VALUES($1,$2,123)", []any{b, u}},
+		{"INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,1,'purchase','',$3)", []any{b, p, other}},
+		{"UPDATE stock_changes SET delta=1", nil},
+		{"UPDATE users SET name='Other'", nil},
+	} {
+		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
+			if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", other.String()); e != nil {
+				return e
+			}
+			_, e := tx.Exec(ctx, test.stmt, test.args...)
+			return e
+		})
+		var pg *pgconn.PgError
+		if !errors.As(e, &pg) || pg.Code != "42501" {
+			t.Fatalf("expected access refusal for %s, got %v", test.stmt, e)
+		}
+	}
 }
