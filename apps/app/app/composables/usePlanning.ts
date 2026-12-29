@@ -24,9 +24,11 @@ export function submission(
   review?: Models['Review'],
 ): Models['Submission'] {
   const next = { ...plan, state }
+  const accepted = review && samePlan(review.plan, next) ? review : undefined
   return {
     plan: next,
-    acknowledge: review && samePlan(review.plan, next) ? review : undefined,
+    acknowledge_digest: accepted?.digest,
+    acknowledge: accepted?.digest ? undefined : accepted,
   }
 }
 export function usePlanning() {

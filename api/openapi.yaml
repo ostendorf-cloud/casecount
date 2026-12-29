@@ -887,7 +887,8 @@ paths:
       summary: Replace a plan and change its state
       description: Replace a plan and change its state for the current business. Send
         the saved version. Confirm a draft, cancel a job or reopen to draft. Retry a
-        conflict with the reviewed plan and availability in acknowledge.
+        conflict with the same plan and the returned digest in acknowledge_digest.
+        Clients can also send the full review in acknowledge.
       tags:
       - Inventory
       parameters:
@@ -1593,6 +1594,11 @@ components:
       - plan
       - availability
       properties:
+        digest:
+          type: string
+          description: Identifies the complete plan and availability in a conflict response.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
         plan:
           $ref: '#/components/schemas/Plan'
         availability:
@@ -1620,6 +1626,11 @@ components:
       required:
       - plan
       properties:
+        acknowledge_digest:
+          type: string
+          description: Digest of the warning accepted by the user. Omit acknowledge when sending it.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
         plan:
           $ref: '#/components/schemas/Plan'
         acknowledge:

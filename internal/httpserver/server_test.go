@@ -16,8 +16,10 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func must(t *testing.T, e error) {
@@ -282,6 +284,7 @@ func TestRouter(t *testing.T) {
 	warning = warn(tour, warning)
 	free(1)
 	second = save(second, "canceled", nil)
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: warning.Plan, AcknowledgeDigest: warning.Digest}), 409, "reservation_conflict", nil)
 	warning = warn(tour, warning)
 	if warning.Availability[0].Issues[0].Jobs[0].Id != a.Id {
 		t.Fatal("wrong contributor")
@@ -433,6 +436,32 @@ func TestRouter(t *testing.T) {
 	if one.status != 200 || two.status != 200 && two.status != 409 {
 		t.Fatalf("unit race %d %d", one.status, two.status)
 	}
+	large := gen.Plan{Name: "Festival", State: "draft", FirstDay: "2102-01-01", LastDay: "2102-03-01"}
+	for i := range 100 {
+		var item gen.Product
+		request("POST", products, `{"tracking":"count","name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
+		request("POST", products+"/"+item.Id.String()+"/stock-changes", `{"delta":40,"reason":"purchase"}`, 204, "", nil)
+		large.Lines = append(large.Lines, gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 1, Picks: []uuid.UUID{}})
+	}
+	for i := range 40 {
+		booking := large
+		booking.FirstDay = time.Date(2102, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		save(create(booking), "confirmed", nil)
+	}
+	for i := range large.Lines {
+		large.Lines[i].Quantity = 40
+	}
+	festival := create(large)
+	review := warn(festival, nil)
+	if len(encode(review)) <= 8<<20 || review.Digest == nil {
+		t.Fatal("expected oversize review with compact retry")
+	}
+	retry := gen.Submission{Plan: review.Plan, AcknowledgeDigest: review.Digest}
+	festivalPath := jobs + "/" + festival.Id.String()
+	retry.Plan.Name = "Edited"
+	request("PATCH", festivalPath, encode(retry), 409, "reservation_conflict", nil)
+	retry.Plan.Name = large.Name
+	request("PATCH", festivalPath, encode(retry), 200, "", nil)
 	cfg.Allowed[0] = "removed@example.org"
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 	cfg.Allowed[0] = "crew@example.org"

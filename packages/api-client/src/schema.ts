@@ -283,7 +283,7 @@ export interface paths {
         head?: never;
         /**
          * Replace a plan and change its state
-         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. Retry a conflict with the reviewed plan and availability in acknowledge.
+         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. Retry a conflict with the same plan and the returned digest in acknowledge_digest. Clients can also send the full review in acknowledge.
          */
         patch: operations["editJob"];
         trace?: never;
@@ -647,6 +647,11 @@ export interface components {
         };
         /** @description Review for equipment planning. */
         Review: {
+            /**
+             * @description Identifies the complete plan and availability in a conflict response.
+             * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             */
+            digest?: string;
             plan: components["schemas"]["Plan"];
             availability: components["schemas"]["Availability"][];
         };
@@ -661,6 +666,11 @@ export interface components {
         };
         /** @description Submission for equipment planning. */
         Submission: {
+            /**
+             * @description Digest of the warning accepted by the user. Omit acknowledge when sending it.
+             * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             */
+            acknowledge_digest?: string;
             plan: components["schemas"]["Plan"];
             acknowledge?: components["schemas"]["Review"];
         };

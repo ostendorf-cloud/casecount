@@ -613,6 +613,11 @@ type ProductPage struct {
 type Review struct {
 	Availability []Availability `json:"availability"`
 
+	// Digest Identifies the complete plan and availability in a conflict response.
+	//
+	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+	Digest *string `json:"digest,omitempty"`
+
 	// Plan Plan for equipment planning.
 	Plan Plan `json:"plan"`
 }
@@ -633,6 +638,11 @@ type SelectedUnit struct {
 type Submission struct {
 	// Acknowledge Review for equipment planning.
 	Acknowledge *Review `json:"acknowledge,omitempty"`
+
+	// AcknowledgeDigest Digest of the warning accepted by the user. Omit acknowledge when sending it.
+	//
+	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+	AcknowledgeDigest *string `json:"acknowledge_digest,omitempty"`
 
 	// Plan Plan for equipment planning.
 	Plan Plan `json:"plan"`

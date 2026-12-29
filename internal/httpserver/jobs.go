@@ -2,6 +2,8 @@
 package httpserver
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -42,6 +44,18 @@ func (s server) GetJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) 
 }
 func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
 	s.job(w, r, b, &id, true)
+}
+
+func accepted(input gen.Submission, review gen.Review, digest string) bool {
+	if input.AcknowledgeDigest != nil {
+		return input.Acknowledge == nil && *input.AcknowledgeDigest == digest
+	}
+	if input.Acknowledge == nil {
+		return false
+	}
+	full := *input.Acknowledge
+	full.Digest = nil
+	return reflect.DeepEqual(full, review)
 }
 
 func changed(a, b gen.Plan) bool {
@@ -126,8 +140,17 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if reading {
 			return gen.Job{Id: id, Review: review}, nil
 		}
-		if p.State == "confirmed" && changed(old, p) && inventory.Conflicts(figures) && !reflect.DeepEqual(input.Acknowledge, &review) {
-			return nil, &warning{review}
+		if p.State == "confirmed" && changed(old, p) && inventory.Conflicts(figures) {
+			data, err := json.Marshal(review)
+			if err != nil {
+				return nil, err
+			}
+			sum := sha256.Sum256(data)
+			digest := hex.EncodeToString(sum[:])
+			if !accepted(input, review, digest) {
+				review.Digest = &digest
+				return nil, &warning{review}
+			}
 		}
 		var updated time.Time
 		if key == nil {
