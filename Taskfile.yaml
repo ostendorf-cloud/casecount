@@ -1,0 +1,323 @@
+# SPDX-License-Identifier: Elastic-2.0
+version: "3"
+
+vars:
+  COMPOSE: '{{.COMPOSE | default "podman compose"}}'
+
+tasks:
+  default:
+    desc: List commands
+    cmds: [task --list]
+
+  setup:
+    desc: Install the pinned tools and switch on the git hooks
+    cmds:
+      - mise trust
+      - mise install
+      - git config core.hooksPath hooks/git
+      - python scripts/setup_warn.py
+
+  check:
+    desc: Every check, in parallel
+    deps:
+      - check:actions-lint
+      - check:api-lint
+      - check:generate
+      - check:go-lint
+      - check:go-test
+      - check:go-vuln
+      - check:web-build
+      - check:web-e2e
+      - check:web-format
+      - check:web-generate
+      - check:web-i18n
+      - check:web-lint
+      - check:web-test
+      - check:web-typecheck
+      - check:image-build
+      - check:image-run
+      - check:agents-md
+      - check:commit-signatures
+      - check:commit-signoff
+      - check:commit-subjects
+      - check:gitignore
+      - check:license-headers
+      - check:license-spdx
+      - check:renovate-config
+      - check:scripts-lint
+      - check:scripts-test
+      - check:spelling
+      - check:wording
+
+  check:actions-lint:
+    desc: The workflows are valid for actionlint, and their run blocks for shellcheck
+    cmds:
+      - actionlint
+
+  check:agents-md:
+    desc: The root has an AGENTS.md and a CLAUDE.md that is only @AGENTS.md, every CLAUDE.md has an AGENTS.md beside it and no AGENTS.md has more than 400 words
+    cmds:
+      - python scripts/check_agents_md.py
+
+  check:commit-signatures:
+    desc: GitHub reports every commit of the pull request as verified. Skipped outside a pull request
+    cmds:
+      - python scripts/check_commit_signatures.py
+
+  check:commit-signoff:
+    desc: Every commit of a range has a Signed-off-by line, by default origin/main to HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/check_commits.py signoff "{{.BASE}}" "{{.HEAD}}"
+
+  check:commit-subjects:
+    desc: Every commit of a range has a Conventional Commit subject, by default origin/main to HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/check_commits.py subjects "{{.BASE}}" "{{.HEAD}}"
+
+  check:gitignore:
+    desc: The .gitignore matches the stacks of its managed region
+    cmds:
+      - gitignore-sync check
+
+  check:license-headers:
+    desc: Every source file starts with an SPDX line. The file set is scripts/license_files.py
+    cmds:
+      - python scripts/check_license_headers.py
+
+  check:license-spdx:
+    desc: The SPDX identifier of every source file is the license in LICENSE
+    cmds:
+      - python scripts/check_license_spdx.py
+
+  check:renovate-config:
+    desc: renovate.json is valid JSON and its extends and patterns are well formed
+    cmds:
+      - python scripts/check_renovate_config.py
+
+  check:scripts-lint:
+    desc: Lint and format check of the Python code
+    cmds:
+      - ruff check .
+      - ruff format --check .
+
+  check:scripts-test:
+    desc: Unit tests of the scripts and the hooks
+    cmds:
+      - python -m unittest discover -s tests -p "test_*.py"
+
+  check:spelling:
+    desc: English text uses American spelling. A line with spelling-ok and a reason is exempt, the paths in scripts/check_spelling.py are not read
+    cmds:
+      - python scripts/check_spelling.py
+
+  check:wording:
+    desc: Markdown and locale files have none of the patterns of generated prose that a script finds. A line with wording-ok and a reason is exempt, the paths in scripts/check_wording.py are not read
+    cmds:
+      - python scripts/check_wording.py
+
+  fmt:
+    desc: Format Python, Go and the web app
+    deps: [install:web]
+    cmds:
+      - ruff check --fix .
+      - ruff format .
+      - gofmt -w cmd internal
+      - pnpm --dir apps/app exec prettier --write app tests e2e i18n *.ts *.mjs ../../packages/api-client/src/index.ts
+
+  fix:license-headers:
+    desc: Add the missing SPDX line to every source file, in the comment style of its type
+    cmds:
+      - python scripts/check_license_headers.py --fix
+
+  wordmark:
+    desc: Write the README wordmark files, for example task wordmark -- my-repo --out .github/assets
+    cmds:
+      - python scripts/wordmark.py {{.CLI_ARGS}}
+
+  gitignore:sync:
+    desc: Render the managed region of the .gitignore again
+    cmds:
+      - gitignore-sync sync
+
+  check:api-lint:
+    desc: Lint the inventory contract
+    cmds:
+      - vacuum lint -r api/vacuum.yaml api/openapi.yaml
+
+  check:generate:
+    desc: Check the Go bindings and SQL queries
+    cmds:
+      - oapi-codegen -package gen -generate types,std-http -exclude-tags Authentication api/openapi.yaml | diff -u internal/api/gen/api.gen.go -
+      - sqlc diff
+
+  check:go-lint:
+    desc: Lint the server and tests
+    cmds:
+      - golangci-lint run ./...
+      - golangci-lint run --build-tags browser ./internal/httpserver
+
+  check:go-test:
+    desc: Run Go tests against private PostgreSQL
+    cmds:
+      - go test -race -count=1 ./...
+
+  check:go-vuln:
+    desc: Check reachable Go vulnerabilities
+    cmds:
+      - govulncheck ./...
+
+  check:web-build:
+    desc: Check the static site and its manifest
+    deps: [build:web]
+    cmds:
+      - static-server check --deny-source-maps --manifest build/app/static-server.yaml apps/app/.output/public
+
+  check:web-e2e:
+    desc: Exercise the built app in Chromium with the real API
+    deps: [build:web]
+    cmds:
+      - pnpm --dir apps/app exec playwright install chromium
+      - go test -tags browser -count=1 -run TestBrowser ./internal/httpserver
+
+  check:web-format:
+    desc: Check the web workspace format
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec prettier --check app tests e2e i18n *.ts *.mjs ../../packages/api-client/src/index.ts
+
+  check:web-generate:
+    desc: Check generated browser types
+    deps: [install:web]
+    cmds:
+      - pnpm --dir packages/api-client exec openapi-typescript ../../api/openapi.yaml --check -o src/schema.ts
+
+  check:web-i18n:
+    desc: Compare English and German labels
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec vitest run tests/i18n.test.ts
+
+  check:web-lint:
+    desc: Lint the app and browser tests
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec eslint app tests e2e nuxt.config.ts playwright.config.ts
+
+  check:web-test:
+    desc: Test the browser helpers
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec vitest run tests
+
+  check:web-typecheck:
+    desc: Type check Vue and TypeScript
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec vue-tsc --noEmit
+
+  check:image-build:
+    desc: Build the three local images
+    cmds:
+      - task: image
+
+  check:image-run:
+    desc: Start the read-only images and check the same-origin proxy
+    deps: [image]
+    env: &compose-env
+      CASECOUNT_OIDC_CLIENT_SECRET:
+        sh: python -c "import secrets; print(secrets.token_urlsafe())"
+    cmds:
+      - defer: '{{.COMPOSE}} --profile app -p casecount-check down -v'
+      - '{{.COMPOSE}} --profile app -p casecount-check up --wait --wait-timeout 120'
+      - curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/config.json
+      - curl -fsS http://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
+
+  install:web:
+    desc: Install locked web dependencies and prepare Nuxt
+    run: once
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm --dir apps/app exec nuxt prepare
+
+  build:web:
+    desc: Generate the static web app
+    run: once
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec nuxt generate
+
+  build:
+    desc: Build the server, stub and static web app
+    deps: [build:web]
+    cmds:
+      - go build -o .tmp/bin/ ./cmd/...
+
+  generate:
+    desc: Regenerate SQL queries, Go handlers and TypeScript types
+    deps: [install:web]
+    cmds:
+      - sqlc generate
+      - oapi-codegen -package gen -generate types,std-http -exclude-tags Authentication -o internal/api/gen/api.gen.go api/openapi.yaml
+      - pnpm --dir packages/api-client exec openapi-typescript ../../api/openapi.yaml -o src/schema.ts
+
+  image:
+    desc: Build local API, stub and app images
+    run: once
+    env: *compose-env
+    cmds:
+      - '{{.COMPOSE}} --profile app build migrate oidc-stub app'
+
+  up:
+    desc: Start the local warehouse at http://127.0.0.1:3000
+    deps: [image]
+    env: *compose-env
+    cmds:
+      - '{{.COMPOSE}} --profile app up --wait --wait-timeout 120'
+
+  down:
+    desc: Stop the local warehouse and keep its stock
+    env: *compose-env
+    cmds:
+      - '{{.COMPOSE}} --profile app down'
+
+  reset:
+    desc: Remove the local warehouse and its database
+    env: *compose-env
+    cmds:
+      - '{{.COMPOSE}} --profile app down -v'
+
+  dev:
+    desc: Start the database and stub, migrate and reload the API on changes
+    env:
+      CASECOUNT_OIDC_CLIENT_SECRET:
+        sh: python -c "import secrets; print(secrets.token_urlsafe())"
+      CASECOUNT_LISTEN_ADDR: 127.0.0.1:8080
+      CASECOUNT_METRICS_ADDR: 127.0.0.1:9090
+      CASECOUNT_PUBLIC_URL: http://127.0.0.1:3000
+      CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
+      CASECOUNT_OIDC_ISSUER: http://127.0.0.1:8081
+      CASECOUNT_OIDC_CLIENT_ID: casecount
+      CASECOUNT_ALLOWED_EMAILS: crew@example.org
+      CASECOUNT_DATABASE_URL: postgres://casecount_app@127.0.0.1:5432/casecount?sslmode=disable
+      CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@127.0.0.1:5432/casecount?sslmode=disable
+    cmds:
+      - '{{.COMPOSE}} up --build --wait --wait-timeout 120 db oidc-stub'
+      - '{{.COMPOSE}} run --build --rm migrate'
+      - air -c .air.toml
+
+  dev:web:
+    desc: Start Nuxt with the development API proxy
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/app exec nuxt dev
+
+  clean:
+    desc: Remove local build and test output
+    cmds:
+      - rm -rf .tmp apps/app/.nuxt apps/app/.output apps/app/dist apps/app/test-results

@@ -1,0 +1,198 @@
+{
+  "always": [
+    "Taskfile.yaml",
+    "mise.toml",
+    ".github/workflows/check.yaml",
+    ".github/affected-checks*.json"
+  ],
+  "actions-lint": [
+    ".github/workflows/**",
+    ".github/actionlint.yaml"
+  ],
+  "agents-md": [
+    "**/AGENTS.md",
+    "**/CLAUDE.md",
+    "scripts/check_agents_md.py"
+  ],
+  "commit-signoff": [
+    "**"
+  ],
+  "commit-subjects": [
+    "**"
+  ],
+  "gitignore": [
+    ".gitignore"
+  ],
+  "license-headers": [
+    "**"
+  ],
+  "license-spdx": [
+    "**"
+  ],
+  "renovate-config": [
+    "renovate.json"
+  ],
+  "scripts-lint": [
+    "**/*.py",
+    "ruff.toml"
+  ],
+  "scripts-test": [
+    "**/*.py"
+  ],
+  "spelling": [
+    "**/*.md",
+    "**/*.yaml",
+    "**/*.json"
+  ],
+  "wording": [
+    "**/*.md",
+    "**/*.yaml",
+    "**/*.json"
+  ],
+  "api-lint": [
+    "api/**"
+  ],
+  "generate": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-lint": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-test": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "go-vuln": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**"
+  ],
+  "web-build": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-e2e": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-format": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-generate": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-i18n": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-lint": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-test": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "web-typecheck": [
+    "api/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json"
+  ],
+  "image-build": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json",
+    "compose.yaml",
+    "build/**",
+    ".dockerignore"
+  ],
+  "image-run": [
+    "api/**",
+    "go.*",
+    "cmd/**",
+    "internal/**",
+    "sqlc.yaml",
+    "build/postgres/**",
+    "apps/**",
+    "packages/**",
+    "pnpm*",
+    "package.json",
+    "build/app/**",
+    ".prettierrc.json",
+    "compose.yaml",
+    "build/**",
+    ".dockerignore"
+  ]
+}

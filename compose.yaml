@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Elastic-2.0
+# Local demo data only. Published ports listen on loopback.
+x-login: &login
+  CASECOUNT_PUBLIC_URL: http://127.0.0.1:3000
+  CASECOUNT_OIDC_ISSUER: http://127.0.0.1:8081
+  CASECOUNT_OIDC_CLIENT_ID: casecount
+  CASECOUNT_OIDC_CLIENT_SECRET: ${CASECOUNT_OIDC_CLIENT_SECRET:?Use task up}
+x-server: &server
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+services:
+  db:
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_DB: casecount
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - data:/var/lib/postgresql
+      - ./build/postgres/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "casecount"]
+      interval: 2s
+      retries: 30
+  migrate:
+    <<: *server
+    image: casecount-api:local
+    build: {context: ., dockerfile: build/api/Containerfile}
+    command: [migrate]
+    environment:
+      CASECOUNT_MIGRATE_DATABASE_URL: postgres://casecount_migrate@db/casecount?sslmode=disable
+      CASECOUNT_BUSINESS_NAME: Demo
+    depends_on:
+      db: {condition: service_healthy}
+  oidc-stub:
+    <<: *server
+    image: casecount-stub:local
+    build: {context: ., dockerfile: build/oidc-stub/Containerfile}
+    environment:
+      <<: *login
+      CASECOUNT_STUB_ADDR: ":8081"
+    ports:
+      - "127.0.0.1:8081:8081"
+  api:
+    profiles: [app]
+    <<: *server
+    image: casecount-api:local
+    # The issuer must resolve to loopback both here and in the browser.
+    network_mode: service:oidc-stub
+    environment:
+      <<: *login
+      CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
+      CASECOUNT_ALLOWED_EMAILS: crew@example.org
+      CASECOUNT_DATABASE_URL: postgres://casecount_app@db/casecount?sslmode=disable
+      CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@db/casecount?sslmode=disable
+    depends_on:
+      oidc-stub: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "/casecount", "healthcheck"]
+      interval: 2s
+      retries: 30
+  app:
+    profiles: [app]
+    <<: *server
+    image: casecount-app:local
+    build: {context: ., dockerfile: build/app/Containerfile}
+    environment:
+      STATIC_SERVER_LISTEN_ADDR: ":8080"
+      STATIC_SERVER_VAR_API_URL: http://127.0.0.1:3000
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-https://simon-ostendorf.de/imprint}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-https://simon-ostendorf.de/privacy}
+    healthcheck:
+      test: ["CMD", "/static-server", "healthcheck"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      api: {condition: service_healthy}
+  proxy:
+    profiles: [app]
+    <<: *server
+    image: node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    user: node
+    command: ["node", "/local-proxy.mjs"]
+    volumes:
+      - ./build/app/local-proxy.mjs:/local-proxy.mjs:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      app: {condition: service_healthy}
+volumes:
+  data:

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Elastic-2.0
+// Package httpserver serves the same-origin warehouse API.
+package httpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ostendorf-cloud/accounts-go"
+	"github.com/ostendorf-cloud/casecount/internal/api/gen"
+	"github.com/ostendorf-cloud/casecount/internal/auth"
+	"github.com/ostendorf-cloud/casecount/internal/config"
+	"github.com/ostendorf-cloud/casecount/internal/db"
+	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/casecount/internal/inventory"
+
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+type server struct{ pool *pgxpool.Pool }
+type principal struct{}
+
+func person(r *http.Request) accounts.Account {
+	return r.Context().Value(principal{}).(accounts.Account)
+}
+func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
+	mux := http.NewServeMux()
+	gen.HandlerWithOptions(server{p}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
+	mux.HandleFunc("POST /v1/auth/sign-out", func(w http.ResponseWriter, r *http.Request) {
+		if s.Logout(w, r) != nil {
+			problem(w, 403, "forbidden")
+			return
+		}
+		w.WriteHeader(204)
+	})
+	limiter := auth.NewLimiter(30, time.Minute, time.Now)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		if !slices.Contains(c.Hosts, strings.ToLower(r.Host)) {
+			problem(w, 403, "forbidden")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		r = r.WithContext(ctx)
+		if r.Method == "GET" {
+			switch r.URL.Path {
+			case "/healthz":
+				w.WriteHeader(200)
+				return
+			case "/readyz":
+				if p.Ping(ctx) != nil || a.Ping(ctx) != nil {
+					w.WriteHeader(503)
+				} else {
+					w.WriteHeader(200)
+				}
+				return
+			case "/v1/auth/sign-in", "/v1/auth/callback":
+				if ok, _ := limiter.Allow(auth.ClientKey(r, c.ProxyHeader)); !ok {
+					problem(w, 429, "forbidden")
+					return
+				}
+				if r.URL.Path == "/v1/auth/sign-in" {
+					s.Start(w, r)
+					return
+				}
+				if e := s.Finish(w, r); e != nil {
+					problem(w, 401, "unauthorized")
+					return
+				}
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
+		}
+		user, e := s.Current(r)
+		if e != nil {
+			var provider *string
+			if r.Method == "GET" && r.URL.Path == "/v1/me" {
+				provider = &c.Provider
+			}
+			writeProblem(w, 401, "unauthorized", provider)
+			return
+		}
+		if r.Method != "GET" && r.Method != "HEAD" && !s.WriteAllowed(r) {
+			problem(w, 403, "forbidden")
+			return
+		}
+		if _, pattern := mux.Handler(r); pattern == "" {
+			var methods []string
+			for _, method := range []string{"GET", "HEAD", "POST", "PATCH"} {
+				probe := r.Clone(ctx)
+				probe.Method = method
+				if _, match := mux.Handler(probe); match != "" {
+					methods = append(methods, method)
+				}
+			}
+			if len(methods) > 0 {
+				w.Header().Set("Allow", strings.Join(methods, ", "))
+				problem(w, 405, "method_not_allowed")
+			} else {
+				problem(w, 404, "not_found")
+			}
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 32768)
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principal{}, user)))
+	})
+}
+
+var errInvalid = errors.New("invalid request")
+var errCursor = errors.New("bad cursor")
+
+func problem(w http.ResponseWriter, n int, code gen.ProblemCode) {
+	writeProblem(w, n, code, nil)
+}
+func writeProblem(w http.ResponseWriter, n int, code gen.ProblemCode, provider *string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(n)
+	_ = json.NewEncoder(w).Encode(gen.Problem{Provider: provider, Status: int32(n), Code: code, Detail: strings.ReplaceAll(string(code), "_", " ")})
+}
+func fail(w http.ResponseWriter, e error) {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(e, pgx.ErrNoRows):
+		problem(w, 404, "not_found")
+	case errors.Is(e, errInvalid):
+		problem(w, 400, "invalid_request")
+	case errors.Is(e, errCursor):
+		problem(w, 400, "invalid_cursor")
+	case errors.Is(e, inventory.ErrQuantity):
+		problem(w, 400, "invalid_quantity")
+	case errors.Is(e, inventory.ErrNegative):
+		problem(w, 409, "insufficient_stock")
+	case errors.Is(e, inventory.ErrTracking):
+		problem(w, 409, "wrong_tracking")
+	case errors.Is(e, inventory.ErrArchived):
+		problem(w, 409, "archived")
+	case errors.As(e, &pg) && pg.Code == "23503":
+		problem(w, 409, "conflict")
+	default:
+		problem(w, 500, "internal_error")
+	}
+}
+func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, fn func(*q.Queries) (any, error)) {
+	ctx := r.Context()
+	var result any
+	e := db.InUserTx(ctx, s.pool, person(r).ID, func(tx *q.Queries) error {
+		if b != nil {
+			if _, e := tx.Business(ctx, *b); e != nil {
+				return e
+			}
+		}
+		var err error
+		result, err = fn(tx)
+		return err
+	})
+	if e != nil {
+		fail(w, e)
+		return
+	}
+	if result == nil {
+		w.WriteHeader(204)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+func (s server) CurrentUser(w http.ResponseWriter, r *http.Request) {
+	s.do(w, r, nil, func(tx *q.Queries) (any, error) {
+		u := person(r)
+		name, e := tx.UserName(r.Context(), u.ID)
+		if e != nil {
+			return nil, e
+		}
+		rows, e := tx.Businesses(r.Context())
+		return map[string]any{"businesses": rows, "id": u.ID, "email": u.Email, "name": name}, e
+	})
+}

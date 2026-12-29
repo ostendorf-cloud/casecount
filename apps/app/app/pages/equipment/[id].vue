@@ -1,0 +1,131 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import type { Models } from '@casecount/api-client'
+const { t, locale } = useI18n()
+usePageHeading()
+const path = useLocalePath()
+const route = useRoute()
+const { data, error, refetch, product, archive, add, change, edit, busy, message } = useWarehouse()
+const item = computed(() => data.value?.product)
+const editing = ref(false)
+const quantity = ref(1)
+const selected = ref<Models['Unit']>()
+const entry = reactive<Models['NewChange']>({ delta: 1, reason: 'purchase', note: '' })
+watchEffect(() => {
+  const draft = selected.value
+  if (!draft || !item.value?.archived_at) return
+  const unit = data.value?.units.find((unit) => unit.id === draft.id)
+  if (unit?.state === 'retired') draft.state = 'retired'
+})
+async function update(body: Models['NewProduct']) {
+  await product(body)
+  if (message.value === 'saved') editing.value = false
+}
+async function updateUnit() {
+  if (selected.value) {
+    await edit(selected.value)
+    if (message.value === 'saved') selected.value = undefined
+  }
+}
+async function record() {
+  await change(entry)
+  if (message.value === 'saved') {
+    entry.note = ''
+    entry.delta = 1
+  }
+}
+</script>
+<template>
+  <section>
+    <NuxtLink :to="path('/equipment')">← {{ t('back') }}</NuxtLink>
+    <div v-if="error" role="alert">
+      {{ t('error') }} <UiButton @click="refetch()">{{ t('retry') }}</UiButton>
+    </div>
+    <p v-else-if="!item || !data" role="status">{{ t('loading') }}</p>
+    <template v-else>
+      <header>
+        <h1 ref="heading" tabindex="-1">{{ item.name }}</h1>
+        <div class="row">
+          <UiButton variant="outline" @click="editing = true">{{ t('edit') }}</UiButton><UiButton
+            variant="outline"
+            :disabled="busy"
+            @click="archive(!!item.archived_at)"
+            >{{ t(item.archived_at ? 'restore' : 'archive') }}</UiButton
+          >
+        </div>
+      </header>
+      <p>{{ [item.manufacturer, item.category, t(item.tracking)].filter(Boolean).join(' · ') }}</p>
+      <p v-if="item.description">{{ item.description }}</p>
+      <ProductForm v-if="editing" :busy="busy" :item="item" @save="update" @cancel="editing = false" />
+      <div class="row"><StockTotals :item="item" /></div>
+      <p v-if="message" role="status">{{ t(message) }}</p>
+      <strong v-if="item.archived_at">{{ t('archived') }}</strong>
+      <section v-if="item.tracking === 'unit'">
+        <h2>{{ t('unit') }}</h2>
+        <form v-if="!item.archived_at" class="filters" @submit.prevent="add(quantity)">
+          <label
+            >{{ t('quantity')
+            }}<input v-model.number="quantity" type="number" min="1" max="100" required /></label
+          ><UiButton :disabled="busy" type="submit">{{ t('units') }}</UiButton>
+        </form>
+        <p v-if="!data.units.length">{{ t('none') }}</p>
+        <article v-for="unit in data.units" :key="unit.id">
+          <header>
+            <strong>{{ t('number') }} {{ unit.number }}</strong
+            ><span>{{ unit.serial_number }}</span
+            ><span>{{ t(unit.state) }}</span
+            ><UiButton variant="outline" @click="selected = { ...unit }">{{ t('edit') }}</UiButton>
+          </header>
+          <p>{{ unit.note }}</p>
+          <form v-if="selected && selected.id === unit.id" @submit.prevent="updateUnit">
+            <label>{{ t('serial') }}<input v-model="selected.serial_number" maxlength="120" /></label>
+            <label
+              >{{ t('state')
+              }}<select v-model="selected.state" :disabled="!!item.archived_at && unit.state === 'retired'">
+                <option v-for="state in ['ready', 'defective', 'retired']" :key="state" :value="state">
+                  {{ t(state) }}
+                </option>
+              </select></label
+            >
+            <label>{{ t('note') }}<input v-model="selected.note" maxlength="1000" /></label>
+            <UiButton type="submit" :disabled="busy">{{ t('save') }}</UiButton><UiButton
+              type="button"
+              variant="outline"
+              @click="selected = undefined"
+              >{{ t('cancel') }}</UiButton
+            >
+          </form>
+        </article>
+      </section>
+      <section v-else>
+        <form v-if="!item.archived_at" @submit.prevent="record">
+          <label
+            >{{ t('delta')
+            }}<input v-model.number="entry.delta" type="number" min="-1000000" max="1000000" required
+          /></label>
+          <label
+            >{{ t('reason')
+            }}<select v-model="entry.reason">
+              <option v-for="reason in ['purchase', 'loss', 'correction']" :key="reason" :value="reason">
+                {{ t(reason) }}
+              </option>
+            </select></label
+          >
+          <label>{{ t('note') }}<input v-model="entry.note" maxlength="1000" /></label>
+          <UiButton type="submit" :disabled="busy">{{ t('change') }}</UiButton>
+        </form>
+        <h2>{{ t('changes') }}</h2>
+        <p v-if="!data.changes.length">{{ t('none') }}</p>
+        <article v-for="line in data.changes" :key="line.id">
+          <header>
+            <strong>{{ line.delta > 0 ? '+' : '' }}{{ line.delta }} · {{ t(line.reason) }}</strong
+            ><time :datetime="line.created_at">{{ new Date(line.created_at).toLocaleString(locale) }}</time>
+          </header>
+          {{ line.note }}
+        </article>
+      </section>
+      <NuxtLink v-if="route.query.cursor" :to="{ query: {} }">{{ t('first') }}</NuxtLink>
+      <NuxtLink v-if="data.next" :to="{ query: { cursor: data.next } }">{{ t('next') }}</NuxtLink>
+    </template>
+  </section>
+</template>

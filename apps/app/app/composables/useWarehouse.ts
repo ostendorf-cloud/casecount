@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Elastic-2.0
+import { useQuery } from '@pinia/colada'
+import type { Models } from '@casecount/api-client'
+export function unwrap<T>(result: { data?: T; error?: Models['Problem']; response: Response }): T {
+  if (result.response.status === 401)
+    location.replace('/' + (localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US') + '/sign-in')
+  if (!result.response.ok) throw new Error(result.error?.code || 'failed')
+  return result.data as T
+}
+export function useWarehouse() {
+  const { $api } = useNuxtApp()
+  const route = useRoute()
+  const pid = computed(() => String(route.params.id || ''))
+  const path = reactive({ business_id: '', product_id: '' })
+  const cursor = computed(() => (typeof route.query.cursor === 'string' ? route.query.cursor : undefined))
+  const query = useQuery({
+    key: () => ['warehouse', route.fullPath],
+    staleTime: 0,
+    query: async () => {
+      const me = unwrap(await $api.GET('/v1/me'))
+      const business = me.businesses[0]
+      if (!business) throw new Error('No business')
+      path.business_id = business.id
+      path.product_id = pid.value
+      const tracking = route.query.tracking
+      const result: {
+        business: string
+        product?: Models['Product']
+        products: Models['Product'][]
+        units: Models['Unit'][]
+        changes: Models['Change'][]
+        next?: string
+      } = { business: business.name, products: [], units: [], changes: [] }
+      const params = { path, query: { cursor: cursor.value } }
+      if (!pid.value) {
+        const page = unwrap(
+          await $api.GET('/v1/businesses/{business_id}/products', {
+            params: {
+              path,
+              query: {
+                ...params.query,
+                q: String(route.query.q || ''),
+                tracking: tracking === 'unit' || tracking === 'count' ? tracking : undefined,
+                archived: route.query.archived === 'true',
+              },
+            },
+          }),
+        )
+        result.products = page.items
+        result.next = page.next_cursor
+      } else {
+        result.product = unwrap(
+          await $api.GET('/v1/businesses/{business_id}/products/{product_id}', { params: { path } }),
+        )
+        if (result.product.tracking === 'unit') {
+          const page = unwrap(
+            await $api.GET('/v1/businesses/{business_id}/products/{product_id}/units', { params }),
+          )
+          result.units = page.items
+          result.next = page.next_cursor
+        } else {
+          const page = unwrap(
+            await $api.GET('/v1/businesses/{business_id}/products/{product_id}/stock-changes', { params }),
+          )
+          result.changes = page.items
+          result.next = page.next_cursor
+        }
+      }
+      return result
+    },
+  })
+  const message = ref(''),
+    busy = ref(false)
+  async function save(fn: () => Promise<void>) {
+    if (busy.value) return
+    busy.value = true
+    message.value = ''
+    try {
+      await fn()
+      message.value = 'saved'
+      await query.refetch()
+    } catch (e) {
+      message.value = e instanceof Error && e.message === 'insufficient_stock' ? 'negative' : 'failed'
+    } finally {
+      busy.value = false
+    }
+  }
+  const localePath = useLocalePath()
+  function product(body: Models['NewProduct']) {
+    return save(async () => {
+      if (pid.value) {
+        unwrap(
+          await $api.PATCH('/v1/businesses/{business_id}/products/{product_id}', { params: { path }, body }),
+        )
+        return
+      }
+      const added = unwrap(
+        await $api.POST('/v1/businesses/{business_id}/products', { params: { path }, body }),
+      )
+      await navigateTo(localePath('/equipment/' + added.id))
+    })
+  }
+  function archive(restore: boolean) {
+    return save(async () => {
+      unwrap(
+        await $api.POST(
+          restore
+            ? '/v1/businesses/{business_id}/products/{product_id}/restore'
+            : '/v1/businesses/{business_id}/products/{product_id}/archive',
+          { params: { path } },
+        ),
+      )
+    })
+  }
+  function add(quantity: number) {
+    return save(async () => {
+      unwrap(
+        await $api.POST('/v1/businesses/{business_id}/products/{product_id}/units', {
+          params: { path },
+          body: { quantity },
+        }),
+      )
+    })
+  }
+  function edit(v: Models['Unit']) {
+    return save(async () => {
+      unwrap(
+        await $api.PATCH('/v1/businesses/{business_id}/units/{unit_id}', {
+          params: { path: { ...path, unit_id: v.id } },
+          body: { serial_number: v.serial_number, note: v.note, state: v.state },
+        }),
+      )
+    })
+  }
+  function change(body: Models['NewChange']) {
+    return save(async () => {
+      unwrap(
+        await $api.POST('/v1/businesses/{business_id}/products/{product_id}/stock-changes', {
+          params: { path },
+          body,
+        }),
+      )
+    })
+  }
+  return { ...query, product, archive, add, edit, change, message, busy }
+}
+export async function signOut() {
+  const { $api } = useNuxtApp()
+  const url = useLocalePath()('/sign-in')
+  unwrap(await $api.POST('/v1/auth/sign-out', {}))
+  location.replace(url)
+}

@@ -1,0 +1,1129 @@
+# SPDX-License-Identifier: Elastic-2.0
+openapi: 3.0.3
+info:
+  title: Casecount
+  description: Warehouse inventory for event equipment.
+  version: 0.1.0
+  contact:
+    name: Casecount
+    url: https://github.com/ostendorf-cloud/casecount
+servers:
+  - url: /
+tags:
+  - name: Authentication
+    description: Browser sessions
+  - name: Inventory
+    description: Equipment and quantities
+security:
+  - session: []
+paths:
+  /v1/me:
+    get:
+      operationId: currentUser
+      summary: Read the current account and its businesses
+      description: Read the current account and its businesses for the signed-in
+        warehouse member. Access requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: Read the current account and its businesses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                email: crew@example.org
+                businesses:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    name: Mixer
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/products:
+    get:
+      operationId: listProducts
+      summary: Search equipment
+      description: Search equipment for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: Search equipment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductPage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    name: Mixer
+                    manufacturer: Demo
+                    category: Audio
+                    description: Digital mixer
+                    tracking: unit
+                    archived_at: null
+                    owned: 1
+                    usable: 1
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+          description: Maximum number of results per page.
+          example: 1
+        - in: query
+          name: cursor
+          schema:
+            type: string
+            maxLength: 36
+          description: Last ID of the previous page.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 120
+          description: Match name, manufacturer or category.
+          example: Mixer
+        - in: query
+          name: tracking
+          schema:
+            type: string
+            enum:
+              - unit
+              - count
+            example: unit
+          description: Filter by stock tracking method.
+          example: unit
+        - in: query
+          name: archived
+          schema:
+            type: boolean
+          description: Select archived equipment only.
+          example: false
+    post:
+      operationId: createProduct
+      summary: Add equipment
+      description: Add equipment for the signed-in warehouse member. Access requires
+        membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: Add equipment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewProduct"
+        description: Choose a tracking method before recording any stock.
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/products/{product_id}:
+    get:
+      operationId: getProduct
+      summary: Read equipment totals
+      description: Read equipment totals for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: Read equipment totals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+    patch:
+      operationId: editProduct
+      summary: Edit equipment
+      description: Edit equipment for the signed-in warehouse member. Access requires
+        membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: Edit equipment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductEdit"
+        description: Send the fields to change. Tracking is fixed after the first stock
+          entry.
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/products/{product_id}/archive:
+    post:
+      operationId: archiveProduct
+      summary: Archive equipment
+      description: Archive equipment for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "204":
+          description: Archive equipment
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/products/{product_id}/restore:
+    post:
+      operationId: restoreProduct
+      summary: Restore equipment
+      description: Restore equipment for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "204":
+          description: Restore equipment
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/products/{product_id}/units:
+    get:
+      operationId: listUnits
+      summary: List numbered units
+      description: List numbered units for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: List numbered units
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnitPage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    number: 1
+                    serial_number: A123
+                    state: ready
+                    note: Warehouse
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+          description: Maximum number of results per page.
+          example: 1
+        - in: query
+          name: cursor
+          schema:
+            type: string
+            maxLength: 36
+          description: Last ID of the previous page.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+    post:
+      operationId: addUnits
+      summary: Allocate consecutive unit numbers
+      description: Allocate consecutive unit numbers for the signed-in warehouse
+        member. Access requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "204":
+          description: Allocate consecutive unit numbers
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnitBatch"
+        description: How many consecutive numbers to allocate, from one to one hundred.
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/units/{unit_id}:
+    patch:
+      operationId: editUnit
+      summary: Edit a unit
+      description: Edit a unit for the signed-in warehouse member. Access requires
+        membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "204":
+          description: Edit a unit
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: unit_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the unit.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnitEdit"
+        description: Send the serial number, note or condition to update.
+      security:
+        - session: []
+          csrf: []
+  /v1/businesses/{business_id}/products/{product_id}/stock-changes:
+    get:
+      operationId: listChanges
+      summary: List quantity changes
+      description: List quantity changes for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "200":
+          description: List quantity changes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangePage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    delta: 1
+                    reason: purchase
+                    note: Warehouse
+                    created_by: 019b72cd-bdce-7541-8069-78490982a211
+                    created_at: "2026-12-29T12:00:00Z"
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+          description: Maximum number of results per page.
+          example: 1
+        - in: query
+          name: cursor
+          schema:
+            type: string
+            maxLength: 36
+          description: Last ID of the previous page.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+    post:
+      operationId: changeStock
+      summary: Record a nonzero stock change
+      description: Record a nonzero stock change for the signed-in warehouse member.
+        Access requires membership and a current session.
+      tags:
+        - Inventory
+      responses:
+        "204":
+          description: Record a nonzero stock change
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the business.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: product_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          description: Identifier of the product.
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewChange"
+        description: Supply a nonzero signed quantity and a reason. Reductions cannot
+          exceed the current total.
+      security:
+        - session: []
+          csrf: []
+  /v1/auth/sign-out:
+    post:
+      operationId: signOut
+      summary: End the current session
+      description: End the current session for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Authentication
+      responses:
+        "204":
+          description: End the current session
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      security:
+        - session: []
+          csrf: []
+  /v1/auth/sign-in:
+    get:
+      operationId: startSignIn
+      summary: Start sign-in
+      description: Redirect the browser to the configured identity provider and bind
+        this attempt to the browser.
+      security: []
+      tags:
+        - Authentication
+      responses:
+        "302":
+          description: Browser redirect
+          headers:
+            Location:
+              description: Next browser destination.
+              schema:
+                type: string
+        default:
+          description: Sign-in refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/auth/callback:
+    get:
+      operationId: finishSignIn
+      summary: Complete sign-in
+      description: Verify the identity and return the browser to the application with
+        a new session.
+      security: []
+      tags:
+        - Authentication
+      responses:
+        "303":
+          description: Browser redirect
+          headers:
+            Location:
+              description: Next browser destination.
+              schema:
+                type: string
+        default:
+          description: Sign-in refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - name: code
+          in: query
+          required: true
+          description: Single-use authorization code.
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          description: State bound to the browser attempt.
+          schema:
+            type: string
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: The server sets this HTTP-only cookie after sign-in. Local HTTP
+        uses session without the secure prefix.
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: For writes, send the value of the csrf cookie in this header and
+        supply the public Origin.
+  schemas:
+    Business:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+      required:
+        - id
+        - name
+      description: Business fields for warehouse inventory.
+    Me:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 256
+          example: Mixer
+        email:
+          type: string
+          maxLength: 320
+          example: crew@example.org
+        businesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/Business"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
+      required:
+        - id
+        - name
+        - email
+        - businesses
+      description: Me fields for warehouse inventory.
+    NewProduct:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+      required:
+        - name
+        - tracking
+      description: New Product fields for warehouse inventory.
+    ProductEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+      description: Product Edit fields for warehouse inventory.
+    Product:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-12-29T12:00:00Z"
+        owned:
+          type: integer
+          format: int64
+          example: 1
+        usable:
+          type: integer
+          format: int64
+          example: 1
+      required:
+        - id
+        - name
+        - manufacturer
+        - category
+        - description
+        - tracking
+        - archived_at
+        - owned
+        - usable
+      description: Product fields for warehouse inventory.
+    UnitBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          example: 1
+      required:
+        - quantity
+      description: Unit Batch fields for warehouse inventory.
+    UnitEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        serial_number:
+          type: string
+          maxLength: 120
+          example: A123
+        state:
+          type: string
+          enum:
+            - ready
+            - defective
+            - retired
+          example: ready
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      description: Unit Edit fields for warehouse inventory.
+    Unit:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        number:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 1
+        serial_number:
+          type: string
+          maxLength: 120
+          example: A123
+        state:
+          type: string
+          enum:
+            - ready
+            - defective
+            - retired
+          example: ready
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      required:
+        - id
+        - number
+        - serial_number
+        - state
+        - note
+      description: Unit fields for warehouse inventory.
+    NewChange:
+      type: object
+      additionalProperties: false
+      properties:
+        delta:
+          type: integer
+          format: int32
+          minimum: -1000000
+          maximum: 1000000
+          example: 1
+        reason:
+          type: string
+          enum:
+            - purchase
+            - loss
+            - correction
+          example: purchase
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      required:
+        - delta
+        - reason
+      description: New Change fields for warehouse inventory.
+    Change:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        delta:
+          type: integer
+          format: int32
+          minimum: -1000000
+          maximum: 1000000
+          example: 1
+        reason:
+          type: string
+          enum:
+            - purchase
+            - loss
+            - correction
+          example: purchase
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+        created_by:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-29T12:00:00Z"
+      required:
+        - id
+        - delta
+        - reason
+        - note
+        - created_by
+        - created_at
+      description: Change fields for warehouse inventory.
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          description: Sign-in provider display name on an unauthenticated session request.
+          example: Keycloak
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - invalid_quantity
+            - invalid_cursor
+            - archived
+            - wrong_tracking
+            - insufficient_stock
+            - unauthorized
+            - forbidden
+            - not_found
+            - method_not_allowed
+            - internal_error
+            - conflict
+          example: invalid_request
+        detail:
+          type: string
+          maxLength: 300
+          example: Invalid request
+        status:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+          example: 400
+      required:
+        - code
+        - detail
+        - status
+      description: Problem fields for warehouse inventory.
+    ProductPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
+              manufacturer: Demo
+              category: Audio
+              description: Digital mixer
+              tracking: unit
+              archived_at: null
+              owned: 1
+              usable: 1
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Product Page fields for warehouse inventory.
+    UnitPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Unit"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              number: 1
+              serial_number: A123
+              state: ready
+              note: Warehouse
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Unit Page fields for warehouse inventory.
+    ChangePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              delta: 1
+              reason: purchase
+              note: Warehouse
+              created_by: 019b72cd-bdce-7541-8069-78490982a211
+              created_at: "2026-12-29T12:00:00Z"
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Change Page fields for warehouse inventory.

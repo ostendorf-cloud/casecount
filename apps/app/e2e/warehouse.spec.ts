@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Elastic-2.0
+import { expect, test } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+test('warehouse through the real API', async ({ page }) => {
+  const base = process.env.CASECOUNT_TEST_URL!
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const link = (name: string) => page.getByRole('link', { name, exact: true })
+  const check = async () => {
+    const issues = (await new AxeBuilder({ page }).analyze()).violations
+    expect(issues.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  page.on('pageerror', (err) => console.error(err.message))
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(base + '/en-US/sign-in')
+  await expect(link('Sign in with Crew ID')).toBeVisible()
+  await check()
+  await link('Sign in with Crew ID').click()
+  await expect(button('Add equipment')).toBeVisible()
+  await expect(page.getByText(/No equipment found/)).toBeVisible()
+  await check()
+  const create = async (name: string, tracking: string) => {
+    await button('Add equipment').click()
+    await page.getByLabel('Name', { exact: true }).fill(name)
+    await page.getByLabel('Tracking').first().selectOption(tracking)
+    await button('Save').click()
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  }
+  await create('Mixer', 'unit')
+  await page.getByLabel('Quantity').fill('3')
+  await button('Add units').click()
+  const unit = page.getByRole('article').first()
+  await unit.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Condition').selectOption('defective')
+  await button('Save').click()
+  await expect(unit.getByText('Defective')).toBeVisible()
+  await check()
+  await link('Equipment').click()
+  await create('Cable', 'count')
+  const delta = page.getByLabel('Change in quantity')
+  await delta.fill('12')
+  await page.route(
+    '**/stock-changes',
+    (r) =>
+      r.request().method() === 'POST'
+        ? r.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            json: { code: 'insufficient_stock', status: 409, detail: 'Insufficient stock' },
+          })
+        : r.continue(),
+    { times: 1 },
+  )
+  await button('Record change').click()
+  await expect(page.getByText(/negative/)).toBeVisible()
+  await expect(delta).toHaveValue('12')
+  await button('Record change').click()
+  await expect(page.getByText(/\+12/)).toBeVisible()
+  await check()
+  await link('Equipment').click()
+  await page.getByRole('searchbox').fill('Mix')
+  await button('Search equipment').click()
+  await expect(link('Cable')).toHaveCount(0)
+  await page.reload()
+  await expect(link('Mixer')).toBeVisible()
+  await expect(page.getByText('3', { exact: true })).toBeVisible()
+  await expect(page.getByText('2', { exact: true })).toBeVisible()
+  await link('Mixer').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Mixer' })).toBeFocused()
+  await link('Equipment').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Equipment' })).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Mixer' })).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole('searchbox')).toHaveValue('Mix')
+  const search = page.getByRole('searchbox')
+  const tracking = page.getByLabel('Tracking')
+  const archived = page.getByRole('checkbox')
+  await page.goBack()
+  await expect(search).toHaveValue('')
+  await tracking.selectOption('count')
+  await expect(link('Cable')).toBeVisible()
+  await search.fill('Cable')
+  await archived.check()
+  await expect(page).toHaveURL(/archived=true/)
+  await page.goBack()
+  await expect(archived).not.toBeChecked()
+  await expect(search).toHaveValue('')
+  await page.goBack()
+  await expect(tracking).toHaveValue('')
+  await page.goForward()
+  await expect(tracking).toHaveValue('count')
+  await page.goForward()
+  await expect(search).toHaveValue('Cable')
+  await expect(archived).toBeChecked()
+  await page.goto(base + '/de-DE/equipment')
+  await expect(link('Cable')).toBeVisible()
+  await expect(page.getByText('12', { exact: true })).toHaveCount(2)
+  await page.route('**/products*', (r) =>
+    r.fulfill({
+      status: 500,
+      contentType: 'application/problem+json',
+      json: { status: 500, code: 'internal_error', detail: 'Unavailable' },
+    }),
+  )
+  await page.reload()
+  await expect(page.getByRole('alert')).toBeVisible()
+})
