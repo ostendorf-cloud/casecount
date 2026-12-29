@@ -78,7 +78,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 			version := j.UpdatedAt.UTC().Format(time.RFC3339Nano)
 			old = gen.Plan{Name: j.Name, Note: &j.Note, Place: &j.Place, Version: &version, FirstDay: j.FirstDay, LastDay: j.LastDay, State: gen.PlanState(j.State), Lines: []gen.PackingLine{}}
 			for _, l := range lines {
-				old.Lines = append(old.Lines, gen.PackingLine{ProductId: l.ProductID, Quantity: l.Quantity, Packed: l.Packed, Picks: l.Picks})
+				old.Lines = append(old.Lines, gen.PackingLine{ProductId: l.ProductID, Quantity: l.Quantity, Packed: &l.Packed, Picks: l.Picks})
 			}
 		}
 		var input gen.Submission
@@ -107,6 +107,9 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		}
 		var ids []uuid.UUID
 		for _, l := range slices.Concat(old.Lines, p.Lines) {
+			if l.Packed == nil {
+				return nil, errInvalid
+			}
 			ids = append(ids, l.ProductId)
 		}
 		if _, e := tx.LockTypes(ctx, q.LockTypesParams{BusinessID: b, Ids: ids}); e != nil {

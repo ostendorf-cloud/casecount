@@ -204,7 +204,7 @@ func TestRouter(t *testing.T) {
 	encode := func(v any) string { t.Helper(); data, e := json.Marshal(v); must(t, e); return string(data) }
 	start := "2099-01-01"
 	end := "2099-01-02"
-	line := gen.PackingLine{ProductId: product.Id, Quantity: 2, Picks: []uuid.UUID{units.Items[0].Id}}
+	line := gen.PackingLine{Packed: new(false), ProductId: product.Id, Quantity: 2, Picks: []uuid.UUID{units.Items[0].Id}}
 	plan := gen.Plan{Name: "Show", State: "draft", FirstDay: start, LastDay: start, Lines: []gen.PackingLine{line}}
 	bad := plan
 	bad.LastDay = "2098-12-31"
@@ -290,8 +290,23 @@ func TestRouter(t *testing.T) {
 	tour = save(tour, "confirmed", warning)
 	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: previous}), 409, "stale_job", nil)
 	free(-1)
-	tour.Review.Plan.Lines[0].Packed = true
+	tour.Review.Plan.Lines[0].Packed = new(true)
 	tour = save(tour, "confirmed", nil)
+	tourPath := jobs + "/" + tour.Id.String()
+	for _, replacement := range []string{"", `"packed":null,`} {
+		malformed := func(p gen.Plan) string { return strings.Replace(encode(p), `"packed":true,`, replacement, 1) }
+		draft := tour.Review.Plan
+		draft.State, draft.Version = "draft", nil
+		request("POST", jobs, malformed(draft), 400, "invalid_request", nil)
+		body := malformed(tour.Review.Plan)
+		request("POST", tourPath+"/preview", body, 400, "invalid_request", nil)
+		request("PATCH", tourPath, `{"plan":`+body+`}`, 400, "invalid_request", nil)
+	}
+	var packedJob gen.Job
+	request("GET", tourPath, "", 200, "", &packedJob)
+	if !*packedJob.Review.Plan.Lines[0].Packed {
+		t.Fatal("invalid edit cleared packed mark")
+	}
 	tour.Review.Plan.Lines[0].Quantity = 3
 	warn(tour, nil)
 	free(-1)
@@ -318,12 +333,12 @@ func TestRouter(t *testing.T) {
 	var cable gen.Product
 	request("POST", products, `{"name":"Cable","tracking":"count"}`, 200, "", &cable)
 	changes := products + "/" + cable.Id.String() + "/stock-changes"
-	bad.Lines = []gen.PackingLine{{ProductId: cable.Id, Quantity: 1, Picks: line.Picks}}
+	bad.Lines = []gen.PackingLine{{Packed: new(false), ProductId: cable.Id, Quantity: 1, Picks: line.Picks}}
 	request("POST", jobs, encode(bad), 400, "invalid_pick", nil)
 	bad.Lines[0].Quantity = 0
 	request("POST", jobs, encode(bad), 400, "invalid_request", nil)
 	request("POST", changes, `{"delta":1,"reason":"purchase"}`, 204, "", nil)
-	plan.Lines = []gen.PackingLine{{Quantity: 1, ProductId: cable.Id, Picks: []uuid.UUID{}}}
+	plan.Lines = []gen.PackingLine{{Packed: new(false), Quantity: 1, ProductId: cable.Id, Picks: []uuid.UUID{}}}
 	first := create(plan)
 	plan.Name = "Rival"
 	rival := create(plan)
@@ -388,7 +403,7 @@ func TestRouter(t *testing.T) {
 	request("POST", changes, `{"delta":4,"reason":"purchase"}`, 204, "", nil)
 	plan.FirstDay = "2100-01-01"
 	plan.LastDay = plan.FirstDay
-	plan.Lines = append(plan.Lines, gen.PackingLine{ProductId: product.Id, Quantity: 1, Picks: []uuid.UUID{}})
+	plan.Lines = append(plan.Lines, gen.PackingLine{Packed: new(false), ProductId: product.Id, Quantity: 1, Picks: []uuid.UUID{}})
 	left := save(create(plan), "confirmed", nil)
 	plan.Lines[0], plan.Lines[1] = plan.Lines[1], plan.Lines[0]
 	right := save(create(plan), "confirmed", nil)

@@ -475,7 +475,7 @@ type NewProductTracking string
 // PackingLine Packing Line for equipment planning.
 type PackingLine struct {
 	// Packed Example: false
-	Packed bool                 `json:"packed"`
+	Packed *bool                `json:"packed"`
 	Picks  []openapi_types.UUID `json:"picks"`
 
 	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211

@@ -1428,6 +1428,7 @@ components:
           example: 1
           minimum: 1
         packed:
+          x-go-type: "*bool"
           type: boolean
           example: false
         picks:
