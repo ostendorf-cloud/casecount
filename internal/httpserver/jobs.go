@@ -44,6 +44,8 @@ func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UU
 	s.job(w, r, b, &id, true, val(params.Cursor))
 }
 
+var acknowledgmentDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
 var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
 
 func changed(a, b gen.Plan) bool {
@@ -68,7 +70,11 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		fail(w, errCursor)
 		return
 	}
-	var input gen.Submission
+	var input struct {
+		gen.Submission
+		// Preserve explicit null so it cannot pass as an omitted digest.
+		Digest json.RawMessage `json:"acknowledge_digest"`
+	}
 	reading := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if !reading {
 		var body any = &input
@@ -78,6 +84,12 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if !read(r, body) {
 			fail(w, errInvalid)
 			return
+		}
+		if input.Digest != nil {
+			if err := json.Unmarshal(input.Digest, &input.AcknowledgeDigest); err != nil || !acknowledgmentDigest.MatchString(val(input.AcknowledgeDigest)) {
+				fail(w, errInvalid)
+				return
+			}
 		}
 		p := input.Plan
 		if !fields(&p.Name, p.Place, nil, p.Note) || !inventory.Dates(p.FirstDay, p.LastDay) {

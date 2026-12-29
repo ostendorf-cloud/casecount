@@ -265,7 +265,20 @@ func TestRouter(t *testing.T) {
 			t.Fatalf("free %+v", figures)
 		}
 	}
-	a := save(create(plan), "confirmed", nil)
+	showDraft := create(plan)
+	confirm := showDraft.Review.Plan
+	confirm.State = "confirmed"
+	firstPath := jobs + "/" + showDraft.Id.String()
+	for _, digest := range []any{"not-a-digest", "", strings.Repeat("a", 63), strings.Repeat("0", 65), strings.Repeat("A", 64), strings.Repeat("g", 64), nil} {
+		body := encode(map[string]any{"plan": confirm, "acknowledge_digest": digest})
+		request("PATCH", firstPath, body, 400, "invalid_request", nil)
+	}
+	var savedDraft gen.Job
+	request("GET", firstPath, "", 200, "", &savedDraft)
+	if savedDraft.Review.Plan.State != "draft" || *savedDraft.Review.Plan.Version != *showDraft.Review.Plan.Version {
+		t.Fatal("invalid acknowledgment changed the draft")
+	}
+	a := save(showDraft, "confirmed", nil)
 	plan.FirstDay = end
 	plan.LastDay = end
 	plan.Name = "Second"
