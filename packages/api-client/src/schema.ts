@@ -200,6 +200,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start sign-in
+         * @description Redirect the browser to the configured identity provider and bind this attempt to the browser.
+         */
+        get: operations["startSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete sign-in
+         * @description Verify the identity and return the browser to the application with a new session.
+         */
+        get: operations["finishSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -225,6 +265,14 @@ export interface components {
             name: string;
             /** @example crew@example.org */
             email: string;
+            /**
+             * @example [
+             *       {
+             *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+             *         "name": "Mixer"
+             *       }
+             *     ]
+             */
             businesses: components["schemas"]["Business"][];
         };
         /** @description New Product fields for warehouse inventory. */
@@ -399,18 +447,56 @@ export interface components {
         };
         /** @description Product Page fields for warehouse inventory. */
         ProductPage: {
+            /**
+             * @example [
+             *       {
+             *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+             *         "name": "Mixer",
+             *         "manufacturer": "Demo",
+             *         "category": "Audio",
+             *         "description": "Digital mixer",
+             *         "tracking": "unit",
+             *         "archived_at": null,
+             *         "owned": 1,
+             *         "usable": 1
+             *       }
+             *     ]
+             */
             items: components["schemas"]["Product"][];
             /** @example 019b72cd-bdce-7541-8069-78490982a211 */
             next_cursor?: string;
         };
         /** @description Unit Page fields for warehouse inventory. */
         UnitPage: {
+            /**
+             * @example [
+             *       {
+             *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+             *         "number": 1,
+             *         "serial_number": "A123",
+             *         "state": "ready",
+             *         "note": "Warehouse"
+             *       }
+             *     ]
+             */
             items: components["schemas"]["Unit"][];
             /** @example 019b72cd-bdce-7541-8069-78490982a211 */
             next_cursor?: string;
         };
         /** @description Change Page fields for warehouse inventory. */
         ChangePage: {
+            /**
+             * @example [
+             *       {
+             *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+             *         "delta": 1,
+             *         "reason": "purchase",
+             *         "note": "Warehouse",
+             *         "created_by": "019b72cd-bdce-7541-8069-78490982a211",
+             *         "created_at": "2026-12-29T12:00:00Z"
+             *       }
+             *     ]
+             */
             items: components["schemas"]["Change"][];
             /** @example 019b72cd-bdce-7541-8069-78490982a211 */
             next_cursor?: string;
@@ -439,6 +525,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Mixer",
+                     *       "email": "crew@example.org",
+                     *       "businesses": [
+                     *         {
+                     *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "name": "Mixer"
+                     *         }
+                     *       ]
+                     *     }
+                     */
                     "application/json": components["schemas"]["Me"];
                 };
             };
@@ -500,6 +599,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "name": "Mixer",
+                     *           "manufacturer": "Demo",
+                     *           "category": "Audio",
+                     *           "description": "Digital mixer",
+                     *           "tracking": "unit",
+                     *           "archived_at": null,
+                     *           "owned": 1,
+                     *           "usable": 1
+                     *         }
+                     *       ],
+                     *       "next_cursor": "019b72cd-bdce-7541-8069-78490982a211"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ProductPage"];
                 };
             };
@@ -527,6 +644,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description Choose a tracking method before recording any stock. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NewProduct"];
@@ -539,6 +657,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Mixer",
+                     *       "manufacturer": "Demo",
+                     *       "category": "Audio",
+                     *       "description": "Digital mixer",
+                     *       "tracking": "unit",
+                     *       "archived_at": null,
+                     *       "owned": 1,
+                     *       "usable": 1
+                     *     }
+                     */
                     "application/json": components["schemas"]["Product"];
                 };
             };
@@ -579,6 +710,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Mixer",
+                     *       "manufacturer": "Demo",
+                     *       "category": "Audio",
+                     *       "description": "Digital mixer",
+                     *       "tracking": "unit",
+                     *       "archived_at": null,
+                     *       "owned": 1,
+                     *       "usable": 1
+                     *     }
+                     */
                     "application/json": components["schemas"]["Product"];
                 };
             };
@@ -611,6 +755,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description Send the fields to change. Tracking is fixed after the first stock entry. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProductEdit"];
@@ -623,6 +768,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Mixer",
+                     *       "manufacturer": "Demo",
+                     *       "category": "Audio",
+                     *       "description": "Digital mixer",
+                     *       "tracking": "unit",
+                     *       "archived_at": null,
+                     *       "owned": 1,
+                     *       "usable": 1
+                     *     }
+                     */
                     "application/json": components["schemas"]["Product"];
                 };
             };
@@ -750,6 +908,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "number": 1,
+                     *           "serial_number": "A123",
+                     *           "state": "ready",
+                     *           "note": "Warehouse"
+                     *         }
+                     *       ],
+                     *       "next_cursor": "019b72cd-bdce-7541-8069-78490982a211"
+                     *     }
+                     */
                     "application/json": components["schemas"]["UnitPage"];
                 };
             };
@@ -782,6 +954,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description How many consecutive numbers to allocate, from one to one hundred. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UnitBatch"];
@@ -824,6 +997,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description Send the serial number, note or condition to update. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UnitEdit"];
@@ -885,6 +1059,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "delta": 1,
+                     *           "reason": "purchase",
+                     *           "note": "Warehouse",
+                     *           "created_by": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "created_at": "2026-12-29T12:00:00Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": "019b72cd-bdce-7541-8069-78490982a211"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ChangePage"];
                 };
             };
@@ -917,6 +1106,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description Supply a nonzero signed quantity and a reason. Reductions cannot exceed the current total. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NewChange"];
@@ -958,6 +1148,69 @@ export interface operations {
                 content?: never;
             };
             /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browser redirect */
+            302: {
+                headers: {
+                    /** @description Next browser destination. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishSignIn: {
+        parameters: {
+            query: {
+                /** @description Single-use authorization code. */
+                code: string;
+                /** @description State bound to the browser attempt. */
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browser redirect */
+            303: {
+                headers: {
+                    /** @description Next browser destination. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign-in refused */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -254,6 +254,7 @@ type ChangeReason string
 
 // ChangePage Change Page fields for warehouse inventory.
 type ChangePage struct {
+	// Items Example: [{"created_at":"2026-12-29T12:00:00Z","created_by":"019b72cd-bdce-7541-8069-78490982a211","delta":1,"id":"019b72cd-bdce-7541-8069-78490982a211","note":"Warehouse","reason":"purchase"}]
 	Items []Change `json:"items"`
 
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -262,6 +263,7 @@ type ChangePage struct {
 
 // Me Me fields for warehouse inventory.
 type Me struct {
+	// Businesses Example: [{"id":"019b72cd-bdce-7541-8069-78490982a211","name":"Mixer"}]
 	Businesses []Business `json:"businesses"`
 
 	// Email Example: crew@example.org
@@ -381,6 +383,7 @@ type ProductEditTracking string
 
 // ProductPage Product Page fields for warehouse inventory.
 type ProductPage struct {
+	// Items Example: [{"archived_at":null,"category":"Audio","description":"Digital mixer","id":"019b72cd-bdce-7541-8069-78490982a211","manufacturer":"Demo","name":"Mixer","owned":1,"tracking":"unit","usable":1}]
 	Items []Product `json:"items"`
 
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -431,6 +434,7 @@ type UnitEditState string
 
 // UnitPage Unit Page fields for warehouse inventory.
 type UnitPage struct {
+	// Items Example: [{"id":"019b72cd-bdce-7541-8069-78490982a211","note":"Warehouse","number":1,"serial_number":"A123","state":"ready"}]
 	Items []Unit `json:"items"`
 
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211

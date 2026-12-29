@@ -32,6 +32,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Me"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                email: crew@example.org
+                businesses:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    name: Mixer
         default:
           description: Request refused
           content:
@@ -53,6 +60,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductPage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    name: Mixer
+                    manufacturer: Demo
+                    category: Audio
+                    description: Digital mixer
+                    tracking: unit
+                    archived_at: null
+                    owned: 1
+                    usable: 1
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
         default:
           description: Request refused
           content:
@@ -122,6 +141,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
         default:
           description: Request refused
           content:
@@ -144,6 +173,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NewProduct"
+        description: Choose a tracking method before recording any stock.
       security:
         - session: []
           csrf: []
@@ -162,6 +192,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
         default:
           description: Request refused
           content:
@@ -201,6 +241,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Product"
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                name: Mixer
+                manufacturer: Demo
+                category: Audio
+                description: Digital mixer
+                tracking: unit
+                archived_at: null
+                owned: 1
+                usable: 1
         default:
           description: Request refused
           content:
@@ -232,6 +282,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ProductEdit"
+        description: Send the fields to change. Tracking is fixed after the first stock
+          entry.
       security:
         - session: []
           csrf: []
@@ -328,6 +380,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UnitPage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    number: 1
+                    serial_number: A123
+                    state: ready
+                    note: Warehouse
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
         default:
           description: Request refused
           content:
@@ -410,6 +470,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UnitBatch"
+        description: How many consecutive numbers to allocate, from one to one hundred.
       security:
         - session: []
           csrf: []
@@ -455,6 +516,7 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UnitEdit"
+        description: Send the serial number, note or condition to update.
       security:
         - session: []
           csrf: []
@@ -473,6 +535,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChangePage"
+              example:
+                items:
+                  - id: 019b72cd-bdce-7541-8069-78490982a211
+                    delta: 1
+                    reason: purchase
+                    note: Warehouse
+                    created_by: 019b72cd-bdce-7541-8069-78490982a211
+                    created_at: "2026-12-29T12:00:00Z"
+                next_cursor: 019b72cd-bdce-7541-8069-78490982a211
         default:
           description: Request refused
           content:
@@ -555,6 +626,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NewChange"
+        description: Supply a nonzero signed quantity and a reason. Reductions cannot
+          exceed the current total.
       security:
         - session: []
           csrf: []
@@ -578,16 +651,79 @@ paths:
       security:
         - session: []
           csrf: []
+  /v1/auth/sign-in:
+    get:
+      operationId: startSignIn
+      summary: Start sign-in
+      description: Redirect the browser to the configured identity provider and bind
+        this attempt to the browser.
+      security: []
+      tags:
+        - Authentication
+      responses:
+        "302":
+          description: Browser redirect
+          headers:
+            Location:
+              description: Next browser destination.
+              schema:
+                type: string
+        default:
+          description: Sign-in refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/auth/callback:
+    get:
+      operationId: finishSignIn
+      summary: Complete sign-in
+      description: Verify the identity and return the browser to the application with
+        a new session.
+      security: []
+      tags:
+        - Authentication
+      responses:
+        "303":
+          description: Browser redirect
+          headers:
+            Location:
+              description: Next browser destination.
+              schema:
+                type: string
+        default:
+          description: Sign-in refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+      parameters:
+        - name: code
+          in: query
+          required: true
+          description: Single-use authorization code.
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          description: State bound to the browser attempt.
+          schema:
+            type: string
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: __Host-session
+      description: The server sets this HTTP-only cookie after sign-in. Local HTTP
+        uses session without the secure prefix.
     csrf:
       type: apiKey
       in: header
       name: X-CSRF-Token
+      description: For writes, send the value of the csrf cookie in this header and
+        supply the public Origin.
   schemas:
     Business:
       type: object
@@ -626,6 +762,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Business"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
       required:
         - id
         - name
@@ -726,7 +865,7 @@ components:
           type: string
           format: date-time
           nullable: true
-          example: 2026-12-29T12:00:00Z
+          example: "2026-12-29T12:00:00Z"
         owned:
           type: integer
           format: int64
@@ -872,7 +1011,7 @@ components:
         created_at:
           type: string
           format: date-time
-          example: 2026-12-29T12:00:00Z
+          example: "2026-12-29T12:00:00Z"
       required:
         - id
         - delta
@@ -924,6 +1063,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Product"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
+              manufacturer: Demo
+              category: Audio
+              description: Digital mixer
+              tracking: unit
+              archived_at: null
+              owned: 1
+              usable: 1
         next_cursor:
           type: string
           maxLength: 36
@@ -939,6 +1088,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Unit"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              number: 1
+              serial_number: A123
+              state: ready
+              note: Warehouse
         next_cursor:
           type: string
           maxLength: 36
@@ -954,6 +1109,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Change"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              delta: 1
+              reason: purchase
+              note: Warehouse
+              created_by: 019b72cd-bdce-7541-8069-78490982a211
+              created_at: "2026-12-29T12:00:00Z"
         next_cursor:
           type: string
           maxLength: 36
@@ -961,4 +1123,3 @@ components:
       required:
         - items
       description: Change Page fields for warehouse inventory.
-
