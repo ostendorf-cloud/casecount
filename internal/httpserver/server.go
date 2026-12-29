@@ -112,7 +112,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 			}
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 32768)
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principal{}, user)))
 	})
 }
@@ -130,10 +130,19 @@ func writeProblem(w http.ResponseWriter, n int, code gen.ProblemCode, provider *
 }
 func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError
+	var warning *warning
 	switch {
 	case errors.Is(e, pgx.ErrNoRows):
 		problem(w, 404, "not_found")
-	case errors.Is(e, errInvalid):
+	case errors.As(e, &warning):
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(409)
+		_ = json.NewEncoder(w).Encode(gen.Problem{Status: 409, Code: "reservation_conflict", Detail: "Review the conflicts before confirming.", Review: &warning.review})
+	case errors.Is(e, errStale):
+		problem(w, 409, "stale_job")
+	case errors.Is(e, inventory.ErrPick):
+		problem(w, 400, "invalid_pick")
+	case errors.Is(e, errInvalid), errors.Is(e, inventory.ErrPlan):
 		problem(w, 400, "invalid_request")
 	case errors.Is(e, errCursor):
 		problem(w, 400, "invalid_cursor")

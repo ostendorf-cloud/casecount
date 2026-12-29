@@ -135,7 +135,7 @@ func (s server) AddUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if !read(r, &v) {
 			return nil, errInvalid
 		}
-		return nil, inventory.Add(r.Context(), tx, b, id, v.Quantity)
+		return impact(r, tx, b, id, inventory.Add(r.Context(), tx, b, id, v.Quantity))
 	})
 }
 func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
@@ -147,17 +147,17 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if v.State != nil && *v.State != "ready" && *v.State != "defective" && *v.State != "retired" {
 			return nil, errInvalid
 		}
-		if v.State != nil && *v.State != "retired" {
+		{
 			unit, err := tx.LockUnit(r.Context(), q.LockUnitParams{BusinessID: b, ID: id})
 			if err != nil {
 				return nil, err
 			}
-			if unit.State == "retired" && unit.ArchivedAt != nil {
+			if v.State != nil && *v.State != "retired" && unit.State == "retired" && unit.ArchivedAt != nil {
 				return nil, inventory.ErrArchived
 			}
 		}
-		_, e := tx.EditUnit(r.Context(), q.EditUnitParams{BusinessID: b, ID: id, SerialNumber: v.SerialNumber, Note: v.Note, State: (*string)(v.State)})
-		return nil, e
+		product, e := tx.EditUnit(r.Context(), q.EditUnitParams{BusinessID: b, ID: id, SerialNumber: v.SerialNumber, Note: v.Note, State: (*string)(v.State)})
+		return impact(r, tx, b, product, e)
 	})
 }
 func (s server) ChangeStock(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
@@ -166,7 +166,7 @@ func (s server) ChangeStock(w http.ResponseWriter, r *http.Request, b, id uuid.U
 		if !read(r, &v) || !textOK(val(v.Note), 1000) || v.Reason != "purchase" && v.Reason != "loss" && v.Reason != "correction" {
 			return nil, errInvalid
 		}
-		return nil, inventory.Change(r.Context(), tx, q.ChangeParams{BusinessID: b, ProductID: id, CreatedBy: person(r).ID, Delta: v.Delta, Note: val(v.Note), Reason: string(v.Reason)})
+		return impact(r, tx, b, id, inventory.Change(r.Context(), tx, q.ChangeParams{BusinessID: b, ProductID: id, CreatedBy: person(r).ID, Delta: v.Delta, Note: val(v.Note), Reason: string(v.Reason)}))
 	})
 }
 func (s server) ListUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, p gen.ListUnitsParams) {
