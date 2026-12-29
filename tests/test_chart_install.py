@@ -56,6 +56,32 @@ class Install(unittest.TestCase):
                         self.assertIn(f"        - name: {container}\n", staged)
             self.assertEqual((ci.CHART / template).read_text(encoding="utf-8"), original)
 
+    def test_database_wait_runs_in_each_staged_database_client_pod(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            ci.stage_chart(Path(directory))
+            for name, role in (("job-migrate", "migrate"), ("deployment-api", "app")):
+                path = Path(f"templates/{name}.yaml")
+                staged = (Path(directory) / ci.PROJECT / path).read_text()
+                self.assertIn("      initContainers:", staged)
+                wait, main = staged.split("      containers:\n")
+                self.assertIn(ci.POSTGRES_IMAGE, wait)
+                self.assertIn(ci.DATABASE_HOST, wait)
+                self.assertIn(f"casecount_{role}", wait)
+                self.assertNotIn(ci.POSTGRES_IMAGE, main)
+                self.assertNotIn(ci.POSTGRES_IMAGE, (ci.CHART / path).read_text())
+
+    def test_database_wait_retries_and_fails_closed(self) -> None:
+        fake = 'sleep() { echo retry; }\ntarget=$1\npsql() { [ "$attempt" = "$target" ]; }\n'
+        for target, status, retries in ((3, 0, 2), (0, 1, 5)):
+            result = subprocess.run(
+                ["sh", "-c", fake + ci.DATABASE_WAIT, "wait", str(target)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, status)
+            self.assertEqual(result.stdout.count("retry"), retries)
+
     def test_build_inputs_and_hook_order(self):
         plan = ci.steps("docker", "test", "tmp", 6444, "postgres")
         commands = [" ".join(step.command) for step in plan]

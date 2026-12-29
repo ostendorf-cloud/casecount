@@ -266,19 +266,41 @@ def probe(
     )
 
 
+# k3s can reject the first connection from each new pod while it updates the
+# backing namespace policy. A replacement Job pod gets a new IP and starts over.
+DATABASE_WAIT = """
+for attempt in 1 2 3 4 5; do
+    PGCONNECT_TIMEOUT=2 psql -X -w -h "$1" -U "$2" -d casecount -c 'SELECT 1' && exit 0
+    sleep 1
+done
+exit 1
+"""
+
+
 def stage_chart(directory: Path) -> None:
-    # Discovery and the browser need the same loopback issuer before Helm waits for readiness.
     chart = shutil.copytree(CHART, directory / PROJECT)
-    deployment = chart / "templates/deployment-api.yaml"
-    template = deployment.read_text(encoding="utf-8")
-    marker = "      containers:\n"
-    if template.count(marker) != 1:
-        raise ValueError(f"{deployment}: expected one pod container list")
     containers = (CHART / "ci/stub-containers.yaml").read_text(encoding="utf-8")
-    deployment.write_text(
-        template.replace(marker, marker + textwrap.indent(containers, " " * 8)),
-        encoding="utf-8",
-    )
+    marker = "      containers:\n"
+    for name, role in (("job-migrate", "migrate"), ("deployment-api", "app")):
+        path = chart / f"templates/{name}.yaml"
+        template = path.read_text(encoding="utf-8")
+        if template.count(marker) != 1:
+            raise ValueError(f"{path}: expected one pod container list")
+        wait = f"""      initContainers:
+        - name: wait-for-postgres
+          image: {POSTGRES_IMAGE}
+          imagePullPolicy: Never
+          command: ["sh", "-c"]
+          args:
+            - |
+{textwrap.indent(DATABASE_WAIT.strip(), " " * 14)}
+            - wait
+            - {DATABASE_HOST}
+            - casecount_{role}
+"""
+        # Discovery needs the loopback issuer before Helm waits for readiness.
+        extra = textwrap.indent(containers, " " * 8) if role == "app" else ""
+        path.write_text(template.replace(marker, wait + marker + extra), encoding="utf-8")
 
 
 def helm_steps(kubeconfig: str) -> list[Step]:
