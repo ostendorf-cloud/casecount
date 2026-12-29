@@ -47,7 +47,7 @@ The API reads the following names with the prefix `CASECOUNT_`. For each databas
 | `ALLOWED_HOSTS` | Comma-separated Host values including nonstandard ports. Defaults to the public host. |
 | `ALLOWED_EMAILS` | Comma-separated verified addresses. |
 | `OIDC_ISSUER` | Keycloak realm URL. HTTP only for loopback development with a local public origin. |
-| `OIDC_NAME` | Provider name, default Keycloak. |
+| `OIDC_NAME` | Provider name on the sign-in button, default Keycloak. |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Credentials for this client. |
 | `DATABASE_URL`, `ACCOUNTS_DATABASE_URL` | PostgreSQL URLs for inventory and sessions. |
 | `MIGRATE_DATABASE_URL`, `BUSINESS_NAME` | Migration connection and initial name. Existing businesses keep their names. |

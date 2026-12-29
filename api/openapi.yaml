@@ -1024,6 +1024,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        provider:
+          type: string
+          description: Sign-in provider display name on an unauthenticated session request.
+          example: Keycloak
         code:
           type: string
           enum:

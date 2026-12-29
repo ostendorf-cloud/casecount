@@ -31,7 +31,7 @@ func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Co
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	origin := "http://" + srv.Listener.Addr().String()
-	cfg := config.Config{Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Allowed: []string{"crew@example.org"}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Allowed: []string{"crew@example.org"}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{origin + "/v1/auth/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewServer(stub.Handler())

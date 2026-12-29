@@ -44,6 +44,7 @@
   "next": "Nächste Seite",
   "first": "Erste Seite",
   "loading": "Wird geladen…",
+  "signInWith": "Mit {provider} anmelden",
   "signIn": "Anmelden",
   "out": "Abmelden",
   "intro": "Melde dich mit deinem Teamkonto an, um Material zu verwalten.",

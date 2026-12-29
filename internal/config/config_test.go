@@ -21,4 +21,14 @@ func TestLoopback(t *testing.T) {
 			t.Fatalf("unexpected result for %s", origin)
 		}
 	}
+	for _, tc := range []struct{ name, want string }{{"", "Keycloak"}, {"Crew ID", "Crew ID"}} {
+		t.Run(tc.want, func(t *testing.T) {
+			t.Setenv("CASECOUNT_PUBLIC_URL", "http://127.0.0.1:3000")
+			t.Setenv("CASECOUNT_OIDC_NAME", tc.name)
+			cfg, err := config.Load(false)
+			if err != nil || cfg.Provider != tc.want {
+				t.Fatalf("provider = %q, want %q, error = %v", cfg.Provider, tc.want, err)
+			}
+		})
+	}
 }

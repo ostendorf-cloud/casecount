@@ -320,6 +320,11 @@ type Problem struct {
 	// Detail Example: Invalid request
 	Detail string `json:"detail"`
 
+	// Provider Sign-in provider display name on an unauthenticated session request.
+	//
+	// Example: Keycloak
+	Provider *string `json:"provider,omitempty"`
+
 	// Status Example: 400
 	Status int32 `json:"status"`
 }

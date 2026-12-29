@@ -84,7 +84,11 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		user, e := s.Current(r)
 		if e != nil {
-			problem(w, 401, "unauthorized")
+			var provider *string
+			if r.Method == "GET" && r.URL.Path == "/v1/me" {
+				provider = &c.Provider
+			}
+			writeProblem(w, 401, "unauthorized", provider)
 			return
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && !s.WriteAllowed(r) {
@@ -117,9 +121,12 @@ var errInvalid = errors.New("invalid request")
 var errCursor = errors.New("bad cursor")
 
 func problem(w http.ResponseWriter, n int, code gen.ProblemCode) {
+	writeProblem(w, n, code, nil)
+}
+func writeProblem(w http.ResponseWriter, n int, code gen.ProblemCode, provider *string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(n)
-	_ = json.NewEncoder(w).Encode(gen.Problem{Status: int32(n), Code: code, Detail: strings.ReplaceAll(string(code), "_", " ")})
+	_ = json.NewEncoder(w).Encode(gen.Problem{Provider: provider, Status: int32(n), Code: code, Detail: strings.ReplaceAll(string(code), "_", " ")})
 }
 func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError

@@ -433,6 +433,11 @@ export interface components {
         /** @description Problem fields for warehouse inventory. */
         Problem: {
             /**
+             * @description Sign-in provider display name on an unauthenticated session request.
+             * @example Keycloak
+             */
+            provider?: string;
+            /**
              * @example invalid_request
              * @enum {string}
              */
