@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+test.use({ timezoneId: 'America/New_York' })
 test('warehouse through the real API', async ({ page }) => {
   const base = process.env.CASECOUNT_TEST_URL!
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -147,6 +148,7 @@ test('warehouse through the real API', async ({ page }) => {
 
 for (const locale of ['en-US', 'de-DE'] as const) {
   test('pack and print ' + locale, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2025-01-16T01:00:00Z'))
     const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
     const base = process.env.CASECOUNT_TEST_URL!
     const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
@@ -169,6 +171,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(page.getByText(/\+12/)).toBeVisible()
     await page.getByRole('link', { name: labels.jobs, exact: true }).click()
     await expect(button('newJob')).toBeVisible()
+    await expect(label('firstDay')).toHaveValue('2025-01-15')
     await check()
     const name = 'Tour ' + locale
     await label('name').fill(name)

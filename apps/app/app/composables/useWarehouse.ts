@@ -158,7 +158,7 @@ export function useWarehouse() {
         unwrap(
           await $api.POST('/v1/businesses/{business_id}/products/{product_id}/units', {
             params: { path },
-            body: { quantity },
+            body: { quantity, impact_from: today() },
           }),
         ),
       )
@@ -170,7 +170,7 @@ export function useWarehouse() {
         unwrap(
           await $api.PATCH('/v1/businesses/{business_id}/units/{unit_id}', {
             params: { path: { ...path, unit_id: v.id } },
-            body: { serial_number: v.serial_number, note: v.note, state: v.state },
+            body: { impact_from: today(), serial_number: v.serial_number, note: v.note, state: v.state },
           }),
         ),
       )
@@ -182,7 +182,7 @@ export function useWarehouse() {
         unwrap(
           await $api.POST('/v1/businesses/{business_id}/products/{product_id}/stock-changes', {
             params: { path },
-            body,
+            body: { ...body, impact_from: today() },
           }),
         ),
       )

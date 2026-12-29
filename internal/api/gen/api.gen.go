@@ -441,6 +441,11 @@ type NewChange struct {
 	// Delta Example: 1
 	Delta int32 `json:"delta"`
 
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
+
 	// Note Example: Warehouse
 	Note *string `json:"note,omitempty"`
 
@@ -671,12 +676,22 @@ type UnitState string
 
 // UnitBatch Unit Batch fields for warehouse inventory.
 type UnitBatch struct {
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
+
 	// Quantity Example: 1
 	Quantity int32 `json:"quantity"`
 }
 
 // UnitEdit Unit Edit fields for warehouse inventory.
 type UnitEdit struct {
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
+
 	// Note Example: Warehouse
 	Note *string `json:"note,omitempty"`
 

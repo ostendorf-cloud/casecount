@@ -204,11 +204,18 @@ func (s server) Availability(w http.ResponseWriter, r *http.Request, b uuid.UUID
 		return figures(r, tx, b, v)
 	})
 }
-func impact(r *http.Request, tx *q.Queries, b, id uuid.UUID, e error) (any, error) {
+func impact(r *http.Request, tx *q.Queries, b, id uuid.UUID, from *string, e error) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	result, e := figures(r, tx, b, gen.Period{Products: []uuid.UUID{id}, FirstDay: time.Now().UTC().Format(time.DateOnly), LastDay: "9999-12-31"})
+	day := time.Now().UTC().Format(time.DateOnly)
+	if from != nil {
+		if !inventory.Dates(*from, *from) {
+			return nil, errInvalid
+		}
+		day = *from
+	}
+	result, e := figures(r, tx, b, gen.Period{Products: []uuid.UUID{id}, FirstDay: day, LastDay: "9999-12-31"})
 	if e != nil || !inventory.Conflicts(result.Items) {
 		return nil, e
 	}

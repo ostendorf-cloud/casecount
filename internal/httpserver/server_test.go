@@ -313,8 +313,11 @@ func TestRouter(t *testing.T) {
 	tour.Review.Plan.Lines[0].Quantity = 3
 	warn(tour, nil)
 	free(-1)
+	request("PATCH", unit, `{"impact_from":"2099-01-01"}`, 400, "invalid_request", nil)
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-02-29"}`, 400, "invalid_request", nil)
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-01-03"}`, 204, "", nil)
 	var impacted gen.Figures
-	request("PATCH", unit, `{"state":"defective"}`, 200, "", &impacted)
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-01-01"}`, 200, "", &impacted)
 	request("POST", jobs, encode(plan), 400, "invalid_pick", nil)
 	if len(impacted.Items[0].Issues) < 2 {
 		t.Fatal("lost invalid pick")

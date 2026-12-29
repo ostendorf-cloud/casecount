@@ -434,6 +434,11 @@ export interface components {
         /** @description Unit Batch fields for warehouse inventory. */
         UnitBatch: {
             /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
+            /**
              * Format: int32
              * @example 1
              */
@@ -441,6 +446,11 @@ export interface components {
         };
         /** @description Unit Edit fields for warehouse inventory. */
         UnitEdit: {
+            /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
             /** @example A123 */
             serial_number?: string;
             /**
@@ -475,6 +485,11 @@ export interface components {
         };
         /** @description New Change fields for warehouse inventory. */
         NewChange: {
+            /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
             /**
              * Format: int32
              * @example 1
