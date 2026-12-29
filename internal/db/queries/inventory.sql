@@ -56,6 +56,10 @@ INSERT INTO units(business_id,product_id,number) SELECT $1,$2,generate_series(sq
 -- name: Units :many
 SELECT id,number,serial_number,note,state FROM units WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
 
+-- name: LockUnitProduct :one
+SELECT p.id FROM products p JOIN units u ON u.business_id=p.business_id AND u.product_id=p.id
+WHERE u.business_id=$1 AND u.id=$2 FOR UPDATE OF p;
+
 -- name: LockUnit :one
 SELECT u.state,p.archived_at FROM units u
 JOIN products p ON p.business_id=u.business_id AND p.id=u.product_id

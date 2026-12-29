@@ -403,6 +403,21 @@ func TestRouter(t *testing.T) {
 			t.Fatalf("concurrent edit %d", result.status)
 		}
 	}
+	plan.FirstDay = "2101-05-04"
+	plan.LastDay = plan.FirstDay
+	plan.Lines = []gen.PackingLine{line}
+	picked := create(plan)
+	submit(picked)
+	go race("PATCH", unit, `{"state":"retired"}`, ch)
+	one, two = <-ch, <-ch
+	must(t, one.err)
+	must(t, two.err)
+	if one.status > two.status {
+		one, two = two, one
+	}
+	if one.status != 200 || two.status != 200 && two.status != 409 {
+		t.Fatalf("unit race %d %d", one.status, two.status)
+	}
 	cfg.Allowed[0] = "removed@example.org"
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 	cfg.Allowed[0] = "crew@example.org"

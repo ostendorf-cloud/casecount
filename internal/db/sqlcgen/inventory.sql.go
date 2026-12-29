@@ -327,6 +327,23 @@ func (q *Queries) LockUnit(ctx context.Context, arg LockUnitParams) (LockUnitRow
 	return i, err
 }
 
+const lockUnitProduct = `-- name: LockUnitProduct :one
+SELECT p.id FROM products p JOIN units u ON u.business_id=p.business_id AND u.product_id=p.id
+WHERE u.business_id=$1 AND u.id=$2 FOR UPDATE OF p
+`
+
+type LockUnitProductParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ID         uuid.UUID `json:"id"`
+}
+
+func (q *Queries) LockUnitProduct(ctx context.Context, arg LockUnitProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUnitProduct, arg.BusinessID, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const products = `-- name: Products :many
 SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,
  CASE WHEN p.tracking='unit' THEN u.owned ELSE c.total END::bigint AS owned,

@@ -147,14 +147,16 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if v.State != nil && *v.State != "ready" && *v.State != "defective" && *v.State != "retired" {
 			return nil, errInvalid
 		}
-		{
-			unit, err := tx.LockUnit(r.Context(), q.LockUnitParams{BusinessID: b, ID: id})
-			if err != nil {
-				return nil, err
-			}
-			if v.State != nil && *v.State != "retired" && unit.State == "retired" && unit.ArchivedAt != nil {
-				return nil, inventory.ErrArchived
-			}
+		// A packing pick also takes a unit key lock after locking the product.
+		if _, err := tx.LockUnitProduct(r.Context(), q.LockUnitProductParams{BusinessID: b, ID: id}); err != nil {
+			return nil, err
+		}
+		unit, err := tx.LockUnit(r.Context(), q.LockUnitParams{BusinessID: b, ID: id})
+		if err != nil {
+			return nil, err
+		}
+		if v.State != nil && *v.State != "retired" && unit.State == "retired" && unit.ArchivedAt != nil {
+			return nil, inventory.ErrArchived
 		}
 		product, e := tx.EditUnit(r.Context(), q.EditUnitParams{BusinessID: b, ID: id, SerialNumber: v.SerialNumber, Note: v.Note, State: (*string)(v.State)})
 		return impact(r, tx, b, product, e)
