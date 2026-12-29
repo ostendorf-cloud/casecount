@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import type { Models } from '@casecount/api-client'
 const { t, locale } = useI18n()
+usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
 const { data, error, refetch, product, archive, add, change, edit, busy, message } = useWarehouse()
@@ -43,7 +44,7 @@ async function record() {
     <p v-else-if="!item || !data" role="status">{{ t('loading') }}</p>
     <template v-else>
       <header>
-        <h1>{{ item.name }}</h1>
+        <h1 ref="heading" tabindex="-1">{{ item.name }}</h1>
         <div class="row">
           <UiButton variant="outline" @click="editing = true">{{ t('edit') }}</UiButton><UiButton
             variant="outline"

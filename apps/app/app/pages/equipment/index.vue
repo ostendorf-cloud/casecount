@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 const { t } = useI18n()
+usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
 const { data, error, refetch, product, busy, message } = useWarehouse()
@@ -29,7 +30,7 @@ function search() {
     <header>
       <div>
         <small>{{ data?.business }}</small>
-        <h1>{{ t('equipment') }}</h1>
+        <h1 ref="heading" tabindex="-1">{{ t('equipment') }}</h1>
       </div>
       <UiButton @click="adding = true">{{ t('add') }}</UiButton>
     </header>
