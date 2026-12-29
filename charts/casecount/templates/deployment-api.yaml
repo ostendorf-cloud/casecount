@@ -37,7 +37,7 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "casecount.serviceAccountName" (dict "root" . "component" "api" "values" $values) }}
+      serviceAccountName: {{ include "casecount.serviceAccountName" (dict "root" . "component" "api" "values" $values) | quote }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ include "casecount.terminationGracePeriod" . }}
       {{- with include "casecount.podSecurityContext" $values }}

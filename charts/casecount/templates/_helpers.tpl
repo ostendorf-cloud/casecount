@@ -28,7 +28,7 @@
 
 {{/* Selector labels. Argument: dict "root" . "component" "api" */}}
 {{- define "casecount.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "casecount.name" .root }}
+app.kubernetes.io/name: {{ include "casecount.name" .root | quote }}
 app.kubernetes.io/instance: {{ .root.Release.Name | quote }}
 app.kubernetes.io/component: {{ .component }}
 {{- end }}
