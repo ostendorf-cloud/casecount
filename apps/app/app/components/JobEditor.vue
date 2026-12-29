@@ -7,7 +7,8 @@ const { t } = useI18n()
 usePageHeading()
 const { $api } = useNuxtApp()
 const path = { business_id: props.business, job_id: props.job }
-const plan = ref<Models['Plan']>(JSON.parse(JSON.stringify(props.initial.plan)))
+let savedPlan = JSON.stringify(props.initial.plan)
+const plan = ref<Models['Plan']>(JSON.parse(savedPlan))
 const figures = ref(props.initial.availability)
 const currentFigures = ref(true)
 const issue = ref<Models['Review']>()
@@ -40,6 +41,23 @@ const valid = computed(
 function figure(id: string) {
   return figures.value.find((a) => a.product_id === id)
 }
+let applying = false
+function applyReview(review: Models['Review']) {
+  savedPlan = JSON.stringify(review.plan)
+  applying = true
+  plan.value = JSON.parse(savedPlan)
+  applying = false
+  figures.value = review.availability
+  currentFigures.value = true
+}
+watch(
+  () => props.initial,
+  (review) => {
+    if (busy.value || issue.value || JSON.stringify(plan.value) !== savedPlan) return
+    if (Date.parse(review.plan.version ?? '') < Date.parse(plan.value.version ?? '')) return
+    applyReview(review)
+  },
+)
 let revision = 0
 watch(
   plan,
@@ -49,7 +67,7 @@ watch(
     issue.value = undefined
     message.value = ''
     pending.value = false
-    if (busy.value || !valid.value) return
+    if (applying || busy.value || !valid.value) return
     pending.value = true
     const timer = setTimeout(async () => {
       try {
@@ -95,10 +113,7 @@ async function save(state: Models['Plan']['state'], ack?: Models['Review']) {
       currentFigures.value = true
       return
     }
-    const review = unwrap(result).review
-    plan.value = review.plan
-    figures.value = review.availability
-    currentFigures.value = true
+    applyReview(unwrap(result).review)
     message.value = 'saved'
   } catch (e) {
     message.value = reason(e)

@@ -207,6 +207,37 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(page.getByText(/☑/)).toBeVisible()
     await expect(page.getByText(/Hall A/).first()).toBeVisible()
     await page.emulateMedia({ media: 'screen' })
+    const refresh = () =>
+      page.evaluate(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    await label('place').fill('Unsaved edit')
+    await page.route('**/jobs/*', (r) => r.fulfill({ status: 500, json: { code: 'internal_error' } }), {
+      times: 1,
+    })
+    await refresh()
+    await expect(button('retry')).toBeVisible()
+    await expect(label('place')).toHaveValue('Unsaved edit')
+    await button('retry').click()
+    await expect(button('retry')).toBeHidden()
+    await expect(label('place')).toHaveValue('Unsaved edit')
+
+    await label('place').fill('Hall A')
+    await page.route(
+      '**/jobs/*',
+      async (r) => {
+        const response = await r.fetch()
+        const json = await response.json()
+        json.review.plan.place = 'New hall'
+        await r.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
+    await refresh()
+    await expect(label('place')).toHaveValue('New hall')
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByText(/New hall/)).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
     const job = page.url()
     await page.getByRole('link', { name: labels.equipment, exact: true }).click()
     await page.getByRole('link', { name: product, exact: true }).click()
