@@ -10,7 +10,7 @@ export function client(baseUrl: string) {
     onRequest({ request }) {
       if (request.method !== 'GET') {
         const name = location.protocol === 'https:' ? '__Host-csrf=' : 'csrf='
-        const proof = document.cookie.split('; ').find(item => item.startsWith(name))
+        const proof = document.cookie.split('; ').find((item) => item.startsWith(name))
         request.headers.set('X-CSRF-Token', proof?.slice(name.length) ?? '')
       }
     },

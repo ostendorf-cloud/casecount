@@ -100,3 +100,9 @@ $RECYCLE.BIN/
 dist/
 *.pem
 *.key
+
+# Nuxt and Playwright output
+.nuxt/
+.output/
+test-results/
+playwright-report/

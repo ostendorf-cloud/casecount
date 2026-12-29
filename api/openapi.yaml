@@ -10,6 +10,8 @@ info:
 servers:
   - url: /
 tags:
+  - name: Authentication
+    description: Browser sessions
   - name: Inventory
     description: Equipment and quantities
 security:
@@ -553,6 +555,26 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NewChange"
+      security:
+        - session: []
+          csrf: []
+  /v1/auth/sign-out:
+    post:
+      operationId: signOut
+      summary: End the current session
+      description: End the current session for the signed-in warehouse member. Access
+        requires membership and a current session.
+      tags:
+        - Authentication
+      responses:
+        "204":
+          description: End the current session
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
       security:
         - session: []
           csrf: []
