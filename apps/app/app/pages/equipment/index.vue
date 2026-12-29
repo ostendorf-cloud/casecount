@@ -5,9 +5,14 @@ const path = useLocalePath()
 const route = useRoute()
 const { data, error, refetch, product, busy, message } = useWarehouse()
 const adding = ref(false)
-const q = ref(String(route.query.q || ''))
-const tracking = ref(String(route.query.tracking || ''))
-const archived = ref(route.query.archived === 'true')
+const q = ref('')
+const tracking = ref('')
+const archived = ref(false)
+watchEffect(() => {
+  q.value = String(route.query.q || '')
+  tracking.value = String(route.query.tracking || '')
+  archived.value = route.query.archived === 'true'
+})
 function search() {
   return navigateTo({
     path: route.path,
