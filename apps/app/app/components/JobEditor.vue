@@ -9,6 +9,7 @@ const { $api } = useNuxtApp()
 const path = { business_id: props.business, job_id: props.job }
 const plan = ref<Models['Plan']>(JSON.parse(JSON.stringify(props.initial.plan)))
 const figures = ref(props.initial.availability)
+const currentFigures = ref(true)
 const issue = ref<Models['Review']>()
 const message = ref(''),
   busy = ref(false),
@@ -44,6 +45,7 @@ watch(
   plan,
   (_, __, cleanup) => {
     const current = ++revision
+    currentFigures.value = false
     issue.value = undefined
     message.value = ''
     pending.value = false
@@ -57,7 +59,10 @@ watch(
             body: plan.value,
           }),
         )
-        if (current === revision) figures.value = result.availability
+        if (current === revision) {
+          figures.value = result.availability
+          currentFigures.value = true
+        }
       } catch (e) {
         if (current === revision) message.value = reason(e)
       } finally {
@@ -87,11 +92,13 @@ async function save(state: Models['Plan']['state'], ack?: Models['Review']) {
     if (result.error?.review) {
       issue.value = result.error.review
       figures.value = result.error.review.availability
+      currentFigures.value = true
       return
     }
     const review = unwrap(result).review
     plan.value = review.plan
     figures.value = review.availability
+    currentFigures.value = true
     message.value = 'saved'
   } catch (e) {
     message.value = reason(e)
@@ -107,11 +114,13 @@ function toggle(line: Models['PackingLine'], id: string) {
 }
 </script>
 <template>
-  <section>
+  <section :class="{ 'no-print': !currentFigures }">
     <header>
       <h1 ref="heading" tabindex="-1">{{ plan.name }}</h1>
       <strong>{{ t(plan.state) }}</strong>
-      <UiButton class="no-print" :disabled="pending || !valid" @click="print">{{ t('print') }}</UiButton>
+      <UiButton class="no-print transition-none" :disabled="!currentFigures || !valid" @click="print">{{
+        t('print')
+      }}</UiButton>
     </header>
     <p class="paper">{{ plan.first_day }} – {{ plan.last_day }} · {{ plan.place }} {{ plan.note }}</p>
     <fieldset class="panel no-print" :disabled="busy">
@@ -145,10 +154,10 @@ function toggle(line: Models['PackingLine'], id: string) {
             :disabled="busy"
         /></label>
         <span v-if="pending">{{ t('loading') }}</span>
-        <strong v-else-if="valid">{{ t('free') }} {{ figure(line.product_id)?.free }}</strong>
+        <strong v-else-if="currentFigures">{{ t('free') }} {{ figure(line.product_id)?.free }}</strong>
       </div>
       <template v-for="a in figures.filter((v) => v.product_id === line.product_id)" :key="a.product_id">
-        <span v-for="unit in a.selected" :key="unit.id"
+        <span v-for="unit in currentFigures ? a.selected : []" :key="unit.id"
           >{{ t('number') }} {{ unit.number }} · {{ t(unit.state) }}
         </span>
         <UnitChoices
@@ -159,7 +168,7 @@ function toggle(line: Models['PackingLine'], id: string) {
           :busy="busy"
           @toggle="toggle(line, $event)"
         />
-        <JobIssues v-if="!pending && valid" :item="a" />
+        <JobIssues v-if="currentFigures" :item="a" />
       </template>
     </article>
     <section class="no-print">

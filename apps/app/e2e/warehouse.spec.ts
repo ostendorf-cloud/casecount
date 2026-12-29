@@ -30,6 +30,39 @@ test('warehouse through the real API', async ({ page }) => {
   await page.getByLabel('Quantity').fill('3')
   await button('Add units').click()
   const unit = page.getByRole('article').first()
+  await expect(unit).toBeVisible()
+  const mixer = page.url()
+  await link('Jobs').click()
+  await page.getByLabel('Name', { exact: true }).fill('Soundcheck')
+  await button('Create draft').click()
+  await page.getByText('Add to packing list', { exact: true }).click()
+  await button('Mixer').click()
+  await page.getByText('Choose units').click()
+  const pick = page.getByRole('checkbox', { name: /Unit 1/ })
+  await pick.click()
+  const selected = page.locator('article span').filter({ hasText: /Unit 1/ })
+  await expect(selected).toBeVisible()
+  await page.route(
+    '**/jobs/*/preview',
+    (r) =>
+      r.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        json: { status: 500, code: 'internal_error', detail: 'Unavailable' },
+      }),
+    { times: 1 },
+  )
+  await pick.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(selected).toBeHidden()
+  await expect(page.getByText(/^Free /)).toBeHidden()
+  await expect(button('Print packing list')).toBeDisabled()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByRole('article')).toBeHidden()
+  await page.emulateMedia({ media: 'screen' })
+  await button('Save').click()
+  await expect(button('Print packing list')).toBeEnabled()
+  await page.goto(mixer)
   await unit.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Condition').selectOption('defective')
   await button('Save').click()
