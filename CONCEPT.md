@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Before a crew packs for an event, it needs to know how much equipment it owns and how much works.
+Before a crew packs for an event, it needs to know how much equipment it owns and how much works and what is free for the event.
 
 ## Users
 
@@ -12,9 +12,11 @@ The warehouse team of one event technology business shares the inventory.
 
 Team members sign in, search equipment and record units or changes in quantity. They can mark a unit defective or retired. Archiving hides a type from the working list and preserves its history.
 
+Crews plan jobs, pick numbered units, mark lines packed and print packing lists. Confirmed jobs reserve quantities for whole days. A crew can accept shortages and competing picks after reviewing the conflicts. Drafts and canceled jobs reserve nothing.
+
 ## What it does not do
 
-- Job reservations need dates and packing lists. The usable quantity alone cannot promise availability for a date.
+- Crews include preparation and return in the dates they choose. There are no hourly bookings or automatic buffers.
 - Location tracking and checkout need a movement history. Stock records describe ownership only.
 - Public rentals and billing fall outside the warehouse team's work.
 

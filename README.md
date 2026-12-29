@@ -25,6 +25,16 @@ Casecount helps event crews keep a warehouse inventory. Track each mixer by numb
 
 Use numbered units for gear whose condition matters. A defective unit stays in the owned total. A retired unit leaves both totals. For counted stock, record a signed change with a reason. The history stays intact when you archive and restore equipment.
 
+## Plan a job
+
+In **Jobs**, enter the first and last day, including any days for preparation and return. Create a draft, add a place and notes, then search for equipment under **Add to packing list**. Each type has one quantity. You can pick ready units within that quantity. Save the list to keep your changes.
+
+A draft shows what would be free. Confirmation reserves the equipment for both dates and every day between them. **Free** on the equipment pages is current usable stock minus the largest daily reservation total in the chosen range. Two jobs on separate days can use the same equipment. On a packing list the free figure excludes that job so you can compare it with your request.
+
+Check the names and dates on shortage warnings and the numbers on duplicate or unavailable picks. **Confirm anyway** accepts the displayed conflicts. If the conflicts change, review them again. Free stock can go below zero. Record losses and defects as usual. The warehouse shows affected jobs, and warnings stay on the list until resolved.
+
+Tick **Packed** for each completed line and save. Use **Print packing list** for a paper copy. Packing leaves the reservation in place. Canceling releases it, and reopening creates a draft of the same job. Reservations end after the last day.
+
 ## 🚀 Quick start
 
 Use a private development machine with mise and Podman Compose. For Docker Compose set `COMPOSE="docker compose"`. The local database trusts connections on the Compose network and the loopback port. The stub signs anyone in as the demo account. Use only test data.
