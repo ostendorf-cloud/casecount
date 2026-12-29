@@ -103,6 +103,7 @@ dist/
 
 # Nuxt and Playwright output
 .nuxt/
+/apps/docs/.data/
 .output/
 test-results/
 playwright-report/

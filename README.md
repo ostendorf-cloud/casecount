@@ -13,7 +13,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/casecount/check.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/casecount/actions/workflows/check.yaml)
 [![Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/casecount?label=scorecard&style=flat-square&labelColor=24292f&color=00656e)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/casecount)
 
-**[📚 Documentation](#-settings)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
+**[📚 Documentation](https://docs.casecount.de/)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
 
 </div>
 
@@ -39,24 +39,22 @@ Use a private development machine with mise and Podman Compose. For Docker Compo
 
 Serve the app and `/v1` on one origin. Register `<PUBLIC_URL>/v1/auth/callback` with Keycloak. Configure a confidential client for the authorization code flow with PKCE and verified email claims. Everyone on the address list has the same rights in the one business. Reload the service after changing settings. It checks the current list on every request.
 
-The API reads the following names with the prefix `CASECOUNT_`. For each database URL and the client secret, supply the value directly or set the corresponding `_FILE` variable to a mounted file path. Keep migration credentials out of the serving process.
+See the settings for each command and image in [English](docs/04.reference/2.settings.md) or [German](docs/de/04.reference/2.settings.md). Keep migration credentials out of the serving process.
 
-| Setting | Meaning |
-| --- | --- |
-| `PUBLIC_URL` | Browser origin without a trailing slash. HTTPS except on loopback. |
-| `ALLOWED_HOSTS` | Comma-separated Host values including nonstandard ports. Defaults to the public host. |
-| `ALLOWED_EMAILS` | Comma-separated verified addresses. |
-| `OIDC_ISSUER` | Keycloak realm URL. HTTP only for loopback development with a local public origin. |
-| `OIDC_NAME` | Provider name on the sign-in button, default Keycloak. |
-| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Credentials for this client. |
-| `DATABASE_URL`, `ACCOUNTS_DATABASE_URL` | PostgreSQL URLs for inventory and sessions. |
-| `MIGRATE_DATABASE_URL`, `BUSINESS_NAME` | Migration connection and initial name. Existing businesses keep their names. |
-| `LISTEN_ADDR`, `METRICS_ADDR` | API on `:8080` with `/healthz` and `/readyz`. Private `/metrics` listener on `:9090`. |
-| `LOG_LEVEL` | debug, info (default), warn or error. |
-| `SHUTDOWN_TIMEOUT`, `SHUTDOWN_DRAIN_DELAY` | Shutdown deadline (15s) and delay after readiness drops (0s). |
-| `TRUSTED_PROXY_HEADER` | Optional client address header for sign-in limits. Set only behind a trusted proxy that supplies the last address. |
+Compose publishes the stub on loopback port 8081 and PostgreSQL on 5432.
 
-Static Server writes `/config.json` from `STATIC_SERVER_VAR_API_URL` (the same origin), `STATIC_SERVER_VAR_IMPRINT_URL` and `STATIC_SERVER_VAR_PRIVACY_URL`. Compose accepts `IMPRINT_URL` and `PRIVACY_URL` for the two legal links. It publishes the stub on loopback port 8081 and PostgreSQL on 5432.
+## 📚 Documentation
+
+Run `task dev:docs` for a live preview at <http://127.0.0.1:3100/>. Stop the Compose stack first because `task up` serves the static site on the same port. The root selects the browser language and falls back to English.
+
+Run `task build:docs` to generate the site from `docs/`, `docs/de/` and `api/openapi.yaml`. The output in `apps/docs/.output/public` uses the image placeholders in `build/docs/build.env`. Run the documentation checks without containers with the following commands.
+
+```sh
+task --parallel check:docs-i18n check:docs-links check:docs-build check:docs-lint check:docs-test check:docs-typecheck
+go test ./internal/config -run TestSettingsReference
+```
+
+For the docs image, set `STATIC_SERVER_PUBLIC_URL` to the public address including any path, for example `https://docs.casecount.de`. Set `STATIC_SERVER_VAR_IMPRINT_URL` to `https://simon-ostendorf.de/imprint` and `STATIC_SERVER_VAR_PRIVACY_URL` to `https://simon-ostendorf.de/privacy`. Compose uses `DOCS_SITE_URL`, `IMPRINT_URL` and `PRIVACY_URL` for these settings. Restart the container after changing them.
 
 ## 🗄️ PostgreSQL
 

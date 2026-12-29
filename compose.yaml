@@ -77,6 +77,21 @@ services:
       retries: 30
     depends_on:
       api: {condition: service_healthy}
+  docs:
+    profiles: [app]
+    <<: *server
+    ports: ["127.0.0.1:3100:8080"]
+    image: casecount-docs:local
+    build: {context: ., dockerfile: build/docs/Containerfile}
+    environment:
+      STATIC_SERVER_LISTEN_ADDR: ":8080"
+      STATIC_SERVER_PUBLIC_URL: ${DOCS_SITE_URL:-http://127.0.0.1:3100}
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-https://simon-ostendorf.de/imprint}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-https://simon-ostendorf.de/privacy}
+    healthcheck:
+      test: ["CMD", "/static-server", "healthcheck"]
+      interval: 2s
+      retries: 30
   proxy:
     profiles: [app]
     <<: *server

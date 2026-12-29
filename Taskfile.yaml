@@ -26,6 +26,12 @@ tasks:
       - check:go-lint
       - check:go-test
       - check:go-vuln
+      - check:docs-build
+      - check:docs-i18n
+      - check:docs-links
+      - check:docs-lint
+      - check:docs-test
+      - check:docs-typecheck
       - check:web-build
       - check:web-e2e
       - check:web-format
@@ -222,7 +228,7 @@ tasks:
       - pnpm --dir apps/app exec vue-tsc --noEmit
 
   check:image-build:
-    desc: Build the three local images
+    desc: Build the local images
     cmds:
       - task: image
 
@@ -237,6 +243,7 @@ tasks:
       - '{{.COMPOSE}} --profile app -p casecount-check up --wait --wait-timeout 120'
       - curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/config.json
       - curl -fsS http://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
+      - curl -fsSL http://127.0.0.1:3100/de-DE/guides/units -o /dev/null
 
   install:web:
     desc: Install locked web dependencies and prepare Nuxt
@@ -253,8 +260,8 @@ tasks:
       - pnpm --dir apps/app exec nuxt generate
 
   build:
-    desc: Build the server, stub and static web app
-    deps: [build:web]
+    desc: Build the server, stub and static sites
+    deps: [build:web, build:docs]
     cmds:
       - go build -o .tmp/bin/ ./cmd/...
 
@@ -267,11 +274,11 @@ tasks:
       - pnpm --dir packages/api-client exec openapi-typescript ../../api/openapi.yaml -o src/schema.ts
 
   image:
-    desc: Build local API, stub and app images
+    desc: Build local API, stub, app and docs images
     run: once
     env: *compose-env
     cmds:
-      - '{{.COMPOSE}} --profile app build migrate oidc-stub app'
+      - '{{.COMPOSE}} --profile app build migrate oidc-stub app docs'
 
   up:
     desc: Start the local warehouse at http://127.0.0.1:3000
@@ -320,4 +327,57 @@ tasks:
   clean:
     desc: Remove local build and test output
     cmds:
-      - rm -rf .tmp apps/app/.nuxt apps/app/.output apps/app/dist apps/app/test-results
+      - rm -rf .tmp apps/docs/.data apps/docs/.nuxt apps/docs/.output apps/docs/dist apps/app/.nuxt apps/app/.output apps/app/dist apps/app/test-results
+
+  build:docs:
+    desc: Build the documentation site as static files in apps/docs/.output/public, with the placeholders of its image
+    run: once
+    deps: [install:web]
+    dotenv: [build/docs/build.env]
+    cmds:
+      - pnpm --filter @casecount/docs exec nuxt generate
+
+  check:docs-build:
+    desc: Check the static documentation and image manifest
+    deps: [build:docs]
+    cmds:
+      - static-server check --deny-source-maps --manifest build/docs/static-server.yaml apps/docs/.output/public
+
+  check:docs-i18n:
+    desc: Both languages of the documentation have the same pages, the front matter is complete and a translation keeps the structure
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @casecount/docs exec node scripts/check-i18n.ts
+
+  check:docs-links:
+    desc: No broken internal link or anchor, no page without a title or description. Builds the site first, because the report reads the pages of the build
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @casecount/docs exec node scripts/check-links.ts
+
+  check:docs-lint:
+    desc: ESLint of the documentation app
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @casecount/docs exec eslint .
+
+  check:docs-test:
+    desc: Tests of the checks and the build steps of the documentation app
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @casecount/docs exec node --test tests/*.test.ts
+
+  check:docs-typecheck:
+    desc: Type check of the scripts of the documentation app
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @casecount/docs exec tsc -p .
+
+  dev:docs:
+    desc: Preview documentation at http://127.0.0.1:3100
+    deps: [install:web]
+    env:
+      IMPRINT_URL: '{{.IMPRINT_URL | default "https://simon-ostendorf.de/imprint"}}'
+      PRIVACY_URL: '{{.PRIVACY_URL | default "https://simon-ostendorf.de/privacy"}}'
+    cmds:
+      - pnpm --dir apps/docs exec nuxt dev

@@ -14,12 +14,13 @@ Casecount tracks equipment for event crews. `CONCEPT.md` says what it does and w
 - `task gitignore:sync`: render the managed region of the `.gitignore` again.
 - `task generate` updates sqlc, Go API bindings and TypeScript types.
 - `task dev` and `task dev:web` run the API and Nuxt with reload.
+- `task dev:docs` previews the documentation. `task build:docs` generates it for the image.
 - `task up` builds and starts the Compose stack. `task down` keeps the volume.
-- `task build` builds the binaries and the static site. `task image` builds the local images.
+- `task build` builds the binaries and both static sites. `task image` builds the local images.
 
 ## Components
 
-A feature covers the OpenAPI contract and both generated clients, Go server, database migrations and queries, web app in English and German, Compose and images, tests, README.md and CONCEPT.md. Keep the settings reference in README.md.
+A feature covers the OpenAPI contract and both generated clients, Go server, database migrations and queries, web app in English and German, Compose and images, tests, README.md and CONCEPT.md. Update the English pages in `docs/` and German pages in `docs/de/` together, including the settings reference. Run `check:docs-i18n`, `check:docs-links`, `check:docs-build`, `check:docs-lint`, `check:docs-test`, `check:docs-typecheck` and `check:go-test` with Task. The Go tests compare both settings tables with the loader.
 
 ## Constraints
 
