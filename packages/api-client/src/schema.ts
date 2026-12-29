@@ -598,7 +598,7 @@ export interface components {
             /** @example 2027-01-01T00:00:00Z */
             version?: string;
         };
-        /** @description Issue for equipment planning. */
+        /** @description Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs. */
         Issue: {
             /**
              * @example shortage
@@ -638,6 +638,11 @@ export interface components {
         };
         /** @description Availability for equipment planning. */
         Availability: {
+            /**
+             * @description Continue after 100 conflict entries using preview or availability with the same input.
+             * @example 019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
             /**
              * Format: uuid
              * @example 019b72cd-bdce-7541-8069-78490982a211
@@ -1772,7 +1777,10 @@ export interface operations {
     };
     previewJob: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Continue the conflict list for one product using its next_cursor. */
+                cursor?: string;
+            };
             header?: never;
             path: {
                 /**
@@ -1829,7 +1837,10 @@ export interface operations {
     };
     availability: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Continue the conflict list for one product using its next_cursor. */
+                cursor?: string;
+            };
             header?: never;
             path: {
                 /**

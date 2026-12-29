@@ -4,8 +4,20 @@ const { t } = useI18n()
 usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
-const { firstDay, lastDay, figure, calculating, unavailable, data, error, refetch, product, busy, message } =
-  useWarehouse()
+const {
+  firstDay,
+  lastDay,
+  figure,
+  moreIssues,
+  calculating,
+  unavailable,
+  data,
+  error,
+  refetch,
+  product,
+  busy,
+  message,
+} = useWarehouse()
 const adding = ref(false)
 const q = ref('')
 const tracking = ref('')
@@ -72,7 +84,12 @@ function search() {
         <div class="total">
           <small>{{ t('free') }}</small>{{ calculating ? '…' : (figure(item.id)?.free ?? '–') }}
         </div>
-        <JobIssues v-if="figure(item.id)" style="grid-column: 1/-1" :item="figure(item.id)!" />
+        <JobIssues
+          v-if="figure(item.id)"
+          style="grid-column: 1/-1"
+          :item="figure(item.id)!"
+          :load="moreIssues"
+        />
       </div>
       <NuxtLink v-if="route.query.cursor" :to="{ query: { ...route.query, cursor: undefined } }">{{
         t('first')

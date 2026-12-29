@@ -958,6 +958,13 @@ paths:
       tags:
       - Inventory
       parameters:
+      - in: query
+        name: cursor
+        description: Continue the conflict list for one product using its next_cursor.
+        schema:
+          type: string
+          maxLength: 128
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
       - in: path
         name: business_id
         required: true
@@ -1016,6 +1023,13 @@ paths:
       tags:
       - Inventory
       parameters:
+      - in: query
+        name: cursor
+        description: Continue the conflict list for one product using its next_cursor.
+        schema:
+          type: string
+          maxLength: 128
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
       - in: path
         name: business_id
         required: true
@@ -1503,7 +1517,10 @@ components:
           example: '2027-01-01T00:00:00Z'
     Issue:
       type: object
-      description: Issue for equipment planning.
+      description: >
+        Jobs appear once per kind and unit at their first affected interval.
+        Their dates identify all later intervals they overlap. A page may
+        continue the last interval with additional jobs.
       additionalProperties: false
       required:
       - kind
@@ -1574,6 +1591,10 @@ components:
       - issues
       - selected
       properties:
+        next_cursor:
+          type: string
+          description: Continue after 100 conflict entries using preview or availability with the same input.
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
         product_id:
           type: string
           format: uuid

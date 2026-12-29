@@ -2,14 +2,17 @@
 package httpserver_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"github.com/google/uuid"
 	"github.com/ostendorf-cloud/casecount/internal/api/gen"
 	"github.com/ostendorf-cloud/casecount/internal/auth"
 	"github.com/ostendorf-cloud/casecount/internal/config"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	"github.com/ostendorf-cloud/casecount/internal/httpserver"
+	"github.com/ostendorf-cloud/casecount/internal/inventory"
 	"github.com/ostendorf-cloud/casecount/internal/oidcstub"
 	"io"
 	"net/http"
@@ -456,8 +459,23 @@ func TestRouter(t *testing.T) {
 	}
 	festival := create(large)
 	review := warn(festival, nil)
-	if len(encode(review)) <= 8<<20 || review.Digest == nil {
-		t.Fatal("expected oversize review with compact retry")
+	if size := len(encode(review)); size > 1<<20 || review.Digest == nil || len(review.Availability) != 100 {
+		t.Fatalf("unexpected review size %d", size)
+	}
+	for _, item := range review.Availability {
+		if len(item.Issues) != 40 {
+			t.Fatal("missing intervals")
+		}
+		for i, v := range item.Issues {
+			if v.Missing != int64(i+1) || len(v.Jobs) != 1 || v.Jobs[0].FirstDay != v.FirstDay {
+				t.Fatalf("interval %+v", v)
+			}
+		}
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := inventory.Digest(canceled, nil, me.Businesses[0].Id, festival.Id, *review, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled review: %v", err)
 	}
 	retry := gen.Submission{Plan: review.Plan, AcknowledgeDigest: review.Digest}
 	festivalPath := jobs + "/" + festival.Id.String()
@@ -465,6 +483,49 @@ func TestRouter(t *testing.T) {
 	request("PATCH", festivalPath, encode(retry), 409, "reservation_conflict", nil)
 	retry.Plan.Name = large.Name
 	request("PATCH", festivalPath, encode(retry), 200, "", nil)
+	single := large
+	single.Lines = single.Lines[:1]
+	single.FirstDay, single.LastDay = "2103-01-01", "2103-01-01"
+	itemPath := products + "/" + single.Lines[0].ProductId.String() + "/stock-changes"
+	request("POST", itemPath, `{"delta":61,"reason":"purchase"}`, 204, "", nil)
+	single.Lines[0].Quantity = 1
+	var last gen.Job
+	for range 101 {
+		last = save(create(single), "confirmed", nil)
+	}
+	extra := create(single)
+	firstPage := warn(extra, nil)
+	item := firstPage.Availability[0]
+	if item.NextCursor == nil || len(item.Issues) != 1 || len(item.Issues[0].Jobs) != 100 {
+		t.Fatal("expected bounded first page")
+	}
+	extraPath := jobs + "/" + extra.Id.String()
+	var continuation gen.Review
+	request("POST", extraPath+"/preview?cursor="+url.QueryEscape(*item.NextCursor), encode(firstPage.Plan), 200, "", &continuation)
+	more := continuation.Availability[0]
+	if more.NextCursor != nil || len(more.Issues) != 1 || len(more.Issues[0].Jobs) != 1 || more.Issues[0].Jobs[0].Id != last.Id || *continuation.Digest != *firstPage.Digest {
+		t.Fatal("missing continuation")
+	}
+	warn(extra, firstPage)
+	last.Review.Plan.Name = "Renamed"
+	save(last, "confirmed", nil)
+	retry = gen.Submission{Plan: firstPage.Plan, AcknowledgeDigest: firstPage.Digest}
+	var stale gen.Problem
+	request("PATCH", extraPath, encode(retry), 409, "reservation_conflict", &stale)
+	retry.AcknowledgeDigest = stale.Review.Digest
+	request("PATCH", extraPath, encode(retry), 200, "", nil)
+	var impactPage gen.Figures
+	request("POST", itemPath, `{"delta":-1,"reason":"loss","impact_from":"2103-01-01"}`, 200, "", &impactPage)
+	cursor := impactPage.Items[0].NextCursor
+	if cursor == nil || len(impactPage.Items[0].Issues[0].Jobs) != 100 {
+		t.Fatal("missing impact page")
+	}
+	period := gen.Period{Products: []uuid.UUID{single.Lines[0].ProductId}, FirstDay: single.FirstDay, LastDay: "9999-12-31"}
+	var rest gen.Figures
+	request("POST", root+"/availability?cursor="+url.QueryEscape(*cursor), encode(period), 200, "", &rest)
+	if rest.Items[0].NextCursor != nil || len(rest.Items[0].Issues[0].Jobs) != 2 || rest.Items[0].Free != -2 {
+		t.Fatal("incomplete stock impact")
+	}
 	cfg.Allowed[0] = "removed@example.org"
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 	cfg.Allowed[0] = "crew@example.org"

@@ -9,6 +9,7 @@ const {
   firstDay,
   lastDay,
   figure,
+  moreIssues,
   calculating,
   unavailable,
   impacts,
@@ -78,14 +79,19 @@ async function record() {
       <p v-if="unavailable" role="alert">{{ t('error') }}</p>
       <section v-if="impacts.length">
         <h2>{{ t('impact') }}</h2>
-        <JobIssues v-for="a in impacts" :key="a.product_id" :item="a" />
+        <JobIssues v-for="a in impacts" :key="a.product_id" :item="a" :load="moreIssues" />
       </section>
       <div class="row">
         <StockTotals :item="item" />
         <div class="total">
           <small>{{ t('free') }}</small>{{ calculating ? '…' : (figure(item.id)?.free ?? '–') }}
         </div>
-        <JobIssues v-if="figure(item.id)" style="grid-column: 1/-1" :item="figure(item.id)!" />
+        <JobIssues
+          v-if="figure(item.id)"
+          style="grid-column: 1/-1"
+          :item="figure(item.id)!"
+          :load="moreIssues"
+        />
       </div>
       <p v-if="message" role="status">{{ t(message) }}</p>
       <strong v-if="item.archived_at">{{ t('archived') }}</strong>

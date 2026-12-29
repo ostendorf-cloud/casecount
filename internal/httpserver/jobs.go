@@ -2,12 +2,11 @@
 package httpserver
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"time"
 
@@ -34,17 +33,19 @@ func (s server) ListJobs(w http.ResponseWriter, r *http.Request, b uuid.UUID, p 
 	})
 }
 func (s server) CreateJob(w http.ResponseWriter, r *http.Request, b uuid.UUID) {
-	s.job(w, r, b, nil, false)
+	s.job(w, r, b, nil, false, "")
 }
 func (s server) EditJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.job(w, r, b, &id, false)
+	s.job(w, r, b, &id, false, "")
 }
 func (s server) GetJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.job(w, r, b, &id, false)
+	s.job(w, r, b, &id, false, "")
 }
-func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.job(w, r, b, &id, true)
+func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, params gen.PreviewJobParams) {
+	s.job(w, r, b, &id, true, val(params.Cursor))
 }
+
+var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
 
 func accepted(input gen.Submission, review gen.Review, digest string) bool {
 	if input.AcknowledgeDigest != nil {
@@ -52,6 +53,11 @@ func accepted(input gen.Submission, review gen.Review, digest string) bool {
 	}
 	if input.Acknowledge == nil {
 		return false
+	}
+	for _, a := range review.Availability {
+		if a.NextCursor != nil {
+			return false
+		}
 	}
 	full := *input.Acknowledge
 	full.Digest = nil
@@ -75,7 +81,11 @@ func changed(a, b gen.Plan) bool {
 	}
 	return false
 }
-func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uuid.UUID, preview bool) {
+func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uuid.UUID, preview bool, cursor string) {
+	if cursor != "" && !conflictCursor.MatchString(cursor) {
+		fail(w, errCursor)
+		return
+	}
 	ctx := r.Context()
 	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
 		id := val(key)
@@ -129,24 +139,29 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if _, e := tx.LockTypes(ctx, q.LockTypesParams{BusinessID: b, Ids: ids}); e != nil {
 			return nil, e
 		}
-		figures, e := inventory.Assess(ctx, tx, b, id, p, old.Lines, false)
+		figures, e := inventory.Assess(ctx, tx, b, id, p, old.Lines, false, cursor)
 		if e != nil {
 			return nil, e
 		}
 		review := gen.Review{Plan: p, Availability: figures}
 		if preview {
+			if cursor != "" && p.State == "confirmed" {
+				digest, err := inventory.Digest(ctx, tx, b, id, review, cursor)
+				if err != nil {
+					return nil, err
+				}
+				review.Digest = &digest
+			}
 			return review, nil
 		}
 		if reading {
 			return gen.Job{Id: id, Review: review}, nil
 		}
 		if p.State == "confirmed" && changed(old, p) && inventory.Conflicts(figures) {
-			data, err := json.Marshal(review)
+			digest, err := inventory.Digest(ctx, tx, b, id, review, cursor)
 			if err != nil {
 				return nil, err
 			}
-			sum := sha256.Sum256(data)
-			digest := hex.EncodeToString(sum[:])
 			if !accepted(input, review, digest) {
 				review.Digest = &digest
 				return nil, &warning{review}
@@ -181,7 +196,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 	})
 }
 
-func figures(r *http.Request, tx *q.Queries, b uuid.UUID, v gen.Period) (gen.Figures, error) {
+func figures(r *http.Request, tx *q.Queries, b uuid.UUID, v gen.Period, cursor string) (gen.Figures, error) {
 	if len(v.Products) == 0 || len(v.Products) > 100 {
 		return gen.Figures{}, errInvalid
 	}
@@ -192,16 +207,21 @@ func figures(r *http.Request, tx *q.Queries, b uuid.UUID, v gen.Period) (gen.Fig
 	for _, id := range v.Products {
 		p.Lines = append(p.Lines, gen.PackingLine{ProductId: id})
 	}
-	rows, e := inventory.Assess(r.Context(), tx, b, uuid.Nil, p, nil, true)
+	rows, e := inventory.Assess(r.Context(), tx, b, uuid.Nil, p, nil, true, cursor)
 	return gen.Figures{Items: rows}, e
 }
-func (s server) Availability(w http.ResponseWriter, r *http.Request, b uuid.UUID) {
+func (s server) Availability(w http.ResponseWriter, r *http.Request, b uuid.UUID, params gen.AvailabilityParams) {
+	cursor := val(params.Cursor)
+	if cursor != "" && !conflictCursor.MatchString(cursor) {
+		fail(w, errCursor)
+		return
+	}
 	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
 		var v gen.Period
 		if !read(r, &v) {
 			return nil, errInvalid
 		}
-		return figures(r, tx, b, v)
+		return figures(r, tx, b, v, cursor)
 	})
 }
 func impact(r *http.Request, tx *q.Queries, b, id uuid.UUID, from *string, e error) (any, error) {
@@ -215,7 +235,7 @@ func impact(r *http.Request, tx *q.Queries, b, id uuid.UUID, from *string, e err
 		}
 		day = *from
 	}
-	result, e := figures(r, tx, b, gen.Period{Products: []uuid.UUID{id}, FirstDay: day, LastDay: "9999-12-31"})
+	result, e := figures(r, tx, b, gen.Period{Products: []uuid.UUID{id}, FirstDay: day, LastDay: "9999-12-31"}, "")
 	if e != nil || !inventory.Conflicts(result.Items) {
 		return nil, e
 	}

@@ -18,6 +18,17 @@ export function validDays(first: string, last: string) {
     )
   )
 }
+export function extendIssues(
+  items: Models['Availability'][],
+  item: Models['Availability'],
+  page: Models['Availability'][],
+) {
+  const more = page.find((row) => row.product_id === item.product_id)
+  if (!more) throw new Error('failed')
+  return items.map((row) =>
+    row === item ? { ...row, issues: [...row.issues, ...more.issues], next_cursor: more.next_cursor } : row,
+  )
+}
 export function submission(
   plan: Models['Plan'],
   state: Models['Plan']['state'],

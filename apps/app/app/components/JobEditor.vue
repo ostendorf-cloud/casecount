@@ -121,6 +121,23 @@ async function save(state: Models['Plan']['state'], ack?: Models['Review']) {
     busy.value = false
   }
 }
+async function moreIssues(item: Models['Availability'], cursor: string) {
+  const review = issue.value
+  const page = unwrap(
+    await $api.POST('/v1/businesses/{business_id}/jobs/{job_id}/preview', {
+      params: { path, query: { cursor } },
+      body: review?.plan ?? plan.value,
+    }),
+  )
+  if (!figures.value.includes(item) || !currentFigures.value) return
+  if (review && review.digest !== page.digest) {
+    issue.value = undefined
+    currentFigures.value = false
+    message.value = 'stale_job'
+    return
+  }
+  figures.value = extendIssues(figures.value, item, page.availability)
+}
 function print() {
   window.print()
 }
@@ -183,13 +200,18 @@ function toggle(line: Models['PackingLine'], id: string) {
           :busy="busy"
           @toggle="toggle(line, $event)"
         />
-        <JobIssues v-if="currentFigures" :item="a" />
+        <JobIssues v-if="currentFigures" :item="a" :load="moreIssues" />
       </template>
     </article>
     <section class="no-print">
       <div v-if="issue" role="alert">
         <p>{{ t('warning') }}</p>
-        <UiButton :disabled="busy" @click="save('confirmed', issue)">{{ t('proceed') }}</UiButton>
+        <UiButton
+          class="transition-none"
+          :disabled="busy || figures.some((row) => row.next_cursor)"
+          @click="save('confirmed', issue)"
+          >{{ t('proceed') }}</UiButton
+        >
         <UiButton variant="outline" @click="issue = undefined">{{ t('backEdit') }}</UiButton>
       </div>
       <div v-else class="row">

@@ -303,6 +303,11 @@ type Availability struct {
 	// Name Example: Concert
 	Name string `json:"name"`
 
+	// NextCursor Continue after 100 conflict entries using preview or availability with the same input.
+	//
+	// Example: 019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *string `json:"next_cursor,omitempty"`
+
 	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
 	ProductId openapi_types.UUID `json:"product_id"`
 
@@ -361,7 +366,7 @@ type Figures struct {
 	Items []Availability `json:"items"`
 }
 
-// Issue Issue for equipment planning.
+// Issue Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs.
 type Issue struct {
 	// FirstDay Example: 2027-01-01
 	FirstDay string       `json:"first_day"`
@@ -714,12 +719,24 @@ type UnitPage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// AvailabilityParams defines parameters for Availability.
+type AvailabilityParams struct {
+	// Cursor Continue the conflict list for one product using its next_cursor.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
 	// Limit Maximum number of results per page.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PreviewJobParams defines parameters for PreviewJob.
+type PreviewJobParams struct {
+	// Cursor Continue the conflict list for one product using its next_cursor.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -793,7 +810,7 @@ type EditUnitJSONRequestBody = UnitEdit
 type ServerInterface interface {
 	// Availability Check free equipment across inclusive days
 	// (POST /v1/businesses/{business_id}/availability)
-	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params AvailabilityParams)
 	// ListJobs List jobs
 	// (GET /v1/businesses/{business_id}/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListJobsParams)
@@ -808,7 +825,7 @@ type ServerInterface interface {
 	EditJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
 	// PreviewJob Preview a packing list without saving
 	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
-	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
 	// ListProducts Search equipment
 	// (GET /v1/businesses/{business_id}/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListProductsParams)
@@ -871,8 +888,24 @@ func (siw *ServerInterfaceWrapper) Availability(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AvailabilityParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.Availability(w, r, businessId)
+		siw.Handler.Availability(w, r, businessId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1057,8 +1090,24 @@ func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewJobParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PreviewJob(w, r, businessId, jobId)
+		siw.Handler.PreviewJob(w, r, businessId, jobId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

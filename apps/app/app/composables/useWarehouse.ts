@@ -106,7 +106,24 @@ export function useWarehouse() {
   function figure(id: string) {
     return availability.value.find((a) => a.product_id === id)
   }
-  function stock(result: unknown) {
+  let impactDay = ''
+  async function moreIssues(item: Models['Availability'], cursor: string) {
+    const impact = impacts.value.includes(item)
+    const target = impact ? impacts : availability
+    const page = unwrap(
+      await $api.POST('/v1/businesses/{business_id}/availability', {
+        params: { path, query: { cursor } },
+        body: {
+          products: [item.product_id],
+          first_day: impact ? impactDay : firstDay.value,
+          last_day: impact ? '9999-12-31' : lastDay.value,
+        },
+      }),
+    )
+    target.value = extendIssues(target.value, item, page.items)
+  }
+  function stock(day: string, result: unknown) {
+    impactDay = day
     impacts.value = (result as Models['Figures'] | undefined)?.items || []
   }
   const message = ref(''),
@@ -154,11 +171,13 @@ export function useWarehouse() {
   }
   function add(quantity: number) {
     return save(async () => {
+      const day = today()
       stock(
+        day,
         unwrap(
           await $api.POST('/v1/businesses/{business_id}/products/{product_id}/units', {
             params: { path },
-            body: { quantity, impact_from: today() },
+            body: { quantity, impact_from: day },
           }),
         ),
       )
@@ -166,11 +185,13 @@ export function useWarehouse() {
   }
   function edit(v: Models['Unit']) {
     return save(async () => {
+      const day = today()
       stock(
+        day,
         unwrap(
           await $api.PATCH('/v1/businesses/{business_id}/units/{unit_id}', {
             params: { path: { ...path, unit_id: v.id } },
-            body: { impact_from: today(), serial_number: v.serial_number, note: v.note, state: v.state },
+            body: { impact_from: day, serial_number: v.serial_number, note: v.note, state: v.state },
           }),
         ),
       )
@@ -178,11 +199,13 @@ export function useWarehouse() {
   }
   function change(body: Models['NewChange']) {
     return save(async () => {
+      const day = today()
       stock(
+        day,
         unwrap(
           await $api.POST('/v1/businesses/{business_id}/products/{product_id}/stock-changes', {
             params: { path },
-            body: { ...body, impact_from: today() },
+            body: { ...body, impact_from: day },
           }),
         ),
       )
@@ -196,6 +219,7 @@ export function useWarehouse() {
     unavailable,
     calculating,
     impacts,
+    moreIssues,
     product,
     archive,
     add,

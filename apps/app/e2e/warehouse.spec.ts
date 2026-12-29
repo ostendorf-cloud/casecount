@@ -191,8 +191,34 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await button('save').click()
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(label('place')).toHaveValue('Hall A')
+    await page.route(
+      '**/jobs/*',
+      async (r) => {
+        const response = await r.fetch()
+        const json = await response.json()
+        const continuation = structuredClone(json.review)
+        continuation.availability[0].issues[0].jobs = [
+          {
+            name: 'Opening',
+            id: crypto.randomUUID(),
+            state: 'confirmed',
+            first_day: '2025-01-15',
+            last_day: '2025-01-15',
+          },
+        ]
+        await page.route('**/preview?cursor=*', (route) => route.fulfill({ json: continuation }), {
+          times: 1,
+        })
+        json.review.availability[0].next_cursor = 'another'
+        await r.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
     await button('confirm').click()
-    await expect(button('proceed')).toBeVisible()
+    await expect(button('proceed')).toBeDisabled()
+    await button('next').click()
+    await expect(page.getByRole('link', { name: /Opening/ })).toBeVisible()
+    await expect(button('proceed')).toBeEnabled()
     await check()
     await button('proceed').click()
     await expect(page.getByText(labels.confirmed, { exact: true })).toBeVisible()

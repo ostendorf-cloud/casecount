@@ -26,6 +26,140 @@ func (q *Queries) ClearLines(ctx context.Context, arg ClearLinesParams) error {
 	return err
 }
 
+const conflictPage = `-- name: ConflictPage :many
+WITH limits AS (
+ SELECT (v->>'id')::uuid AS pid,(v->>'capacity')::bigint AS capacity
+ FROM jsonb_array_elements($2::jsonb) v
+), bookings AS (
+ SELECT l.product_id AS pid,l.id AS lid,j.id AS jid,l.quantity,
+ greatest(j.first_day,$3::text::date) AS lo,
+ least(j.last_day,$4::text::date) AS hi
+ FROM jobs j JOIN packing_lines l ON l.business_id=j.business_id AND l.job_id=j.id
+ JOIN limits x ON x.pid=l.product_id
+ WHERE j.business_id=$1 AND j.id<>$5::uuid AND j.state='confirmed'
+ AND j.first_day<=$4::text::date AND j.last_day>=$3::text::date
+), tracks AS (
+ SELECT b.pid,b.jid,b.lo,b.hi,b.quantity,0 AS num,'shortage'::text AS kind FROM bookings b
+ UNION ALL
+ SELECT x.pid,NULL::uuid,$3::text::date,$4::text::date,0,0,'shortage' FROM limits x
+ UNION ALL
+ SELECT b.pid,b.jid,b.lo,b.hi,1,u.number,k.kind
+ FROM bookings b JOIN packing_picks p ON p.business_id=$1 AND p.line_id=b.lid
+ JOIN units u ON u.business_id=p.business_id AND u.id=p.unit_id
+ CROSS JOIN LATERAL (VALUES ('duplicate'),(u.state)) k(kind)
+ WHERE (k.kind='duplicate' AND ($6::boolean OR u.id=ANY($7::uuid[])))
+ OR ($6::boolean AND k.kind IN ('defective','retired'))
+), changes AS (
+ SELECT pid,num,kind,lo AS d,quantity AS delta FROM tracks
+ UNION ALL
+ SELECT pid,num,kind,hi+1,-quantity FROM tracks WHERE hi<$4::text::date
+), totals AS (
+ SELECT c.pid,c.num,c.kind,c.d,lead(c.d,1,$4::text::date+1) OVER w - 1 AS until_day,
+ (sum(sum(c.delta)) OVER w)::bigint AS demand
+ FROM changes c GROUP BY c.pid,c.num,c.kind,c.d
+ WINDOW w AS (PARTITION BY c.pid,c.num,c.kind ORDER BY c.d)
+), levels AS (
+ SELECT t.pid,t.num,t.kind,t.d,t.until_day,t.demand,
+ t.demand - CASE WHEN t.num=0 THEN x.capacity WHEN t.kind='duplicate' AND $6::boolean THEN 1 ELSE 0 END AS excess
+ FROM totals t JOIN limits x ON x.pid=t.pid
+), intervals AS (
+ SELECT pid,num,kind,d,until_day,excess,
+ min(d) FILTER (WHERE excess>0) OVER (PARTITION BY pid,num,kind ORDER BY d DESC) AS next_issue
+ FROM levels
+), contributors AS (
+ SELECT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
+ FROM tracks b JOIN intervals i ON i.pid=b.pid AND i.num=b.num AND i.kind=b.kind AND i.d=b.lo
+ WHERE i.next_issue<=b.hi AND b.jid IS NOT NULL
+), conflicts AS (
+ SELECT i.pid,i.num,i.kind,i.d,i.until_day,i.excess,c.jid,
+ concat(i.pid,'/',i.kind,'/',i.num,'/',i.d,'/',c.jid) AS marker
+ FROM intervals i LEFT JOIN contributors c USING(pid,num,kind,d)
+ WHERE i.excess>0
+), ranked AS (
+ SELECT f.pid,f.num,f.kind,f.d,f.until_day,f.excess,f.jid,f.marker,
+ row_number() OVER (PARTITION BY f.pid ORDER BY f.marker COLLATE "C") AS seq
+ FROM conflicts f WHERE f.pid::text<>split_part($8::text,'/',1) OR f.marker COLLATE "C">$8::text
+), peaks AS (
+ SELECT pid,max(demand) AS peak FROM totals WHERE num=0 GROUP BY pid
+)
+SELECT a.pid::uuid AS product_id,a.peak::bigint AS peak,coalesce(r.num,0)::integer AS number,
+ coalesce(r.kind,'')::text AS kind,coalesce(r.d::text,'')::text AS starts,coalesce(r.until_day::text,'')::text AS ends,
+ coalesce(r.excess,0)::bigint AS missing,coalesce(r.marker,'')::text AS marker,
+ coalesce(j.id,'00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_id,
+ coalesce(j.name,'')::text AS job_name,coalesce(j.first_day::text,'')::text AS job_first,coalesce(j.last_day::text,'')::text AS job_last
+FROM peaks a LEFT JOIN ranked r ON r.pid=a.pid AND r.seq<=101
+LEFT JOIN jobs j ON j.business_id=$1 AND j.id=r.jid
+ORDER BY a.pid,r.seq LIMIT 10100
+`
+
+type ConflictPageParams struct {
+	BusinessID uuid.UUID   `json:"business_id"`
+	Capacities []byte      `json:"capacities"`
+	FirstDay   string      `json:"first_day"`
+	LastDay    string      `json:"last_day"`
+	Excluded   uuid.UUID   `json:"excluded"`
+	Equipment  bool        `json:"equipment"`
+	Picks      []uuid.UUID `json:"picks"`
+	CursorKey  string      `json:"cursor_key"`
+}
+
+type ConflictPageRow struct {
+	ProductID uuid.UUID `json:"product_id"`
+	Peak      int64     `json:"peak"`
+	Number    int32     `json:"number"`
+	Kind      string    `json:"kind"`
+	Starts    string    `json:"starts"`
+	Ends      string    `json:"ends"`
+	Missing   int64     `json:"missing"`
+	Marker    string    `json:"marker"`
+	JobID     uuid.UUID `json:"job_id"`
+	JobName   string    `json:"job_name"`
+	JobFirst  string    `json:"job_first"`
+	JobLast   string    `json:"job_last"`
+}
+
+func (q *Queries) ConflictPage(ctx context.Context, arg ConflictPageParams) ([]ConflictPageRow, error) {
+	rows, err := q.db.Query(ctx, conflictPage,
+		arg.BusinessID,
+		arg.Capacities,
+		arg.FirstDay,
+		arg.LastDay,
+		arg.Excluded,
+		arg.Equipment,
+		arg.Picks,
+		arg.CursorKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConflictPageRow{}
+	for rows.Next() {
+		var i ConflictPageRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.Peak,
+			&i.Number,
+			&i.Kind,
+			&i.Starts,
+			&i.Ends,
+			&i.Missing,
+			&i.Marker,
+			&i.JobID,
+			&i.JobName,
+			&i.JobFirst,
+			&i.JobLast,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const jobs = `-- name: Jobs :many
 SELECT id,name,state,first_day::text,last_day::text FROM jobs
 WHERE business_id=$1 AND id>$2 ORDER BY id LIMIT $3
@@ -261,7 +395,7 @@ func (q *Queries) PickDetails(ctx context.Context, arg PickDetailsParams) ([]Pic
 }
 
 const reservations = `-- name: Reservations :many
-SELECT l.id AS line_id,j.id,j.name,j.first_day::text,j.last_day::text,l.product_id,l.quantity,
+SELECT j.id,j.name,j.first_day::text,j.last_day::text,l.product_id,l.quantity,
  ARRAY(SELECT u.number FROM packing_picks k JOIN units u ON u.business_id=k.business_id AND u.id=k.unit_id
  WHERE k.business_id=l.business_id AND k.line_id=l.id ORDER BY u.id)::integer[] AS numbers,
  ARRAY(SELECT u.state FROM packing_picks k JOIN units u ON u.business_id=k.business_id AND u.id=k.unit_id
@@ -270,20 +404,21 @@ FROM jobs j JOIN packing_lines l ON l.business_id=j.business_id AND l.job_id=j.i
 WHERE j.business_id=$1 AND j.id<>$2 AND j.state='confirmed'
 AND j.first_day<=$3::text::date AND j.last_day>=$4::text::date
 AND l.product_id=ANY($5::uuid[])
-AND l.id>$6::uuid ORDER BY l.id LIMIT 500
+AND (j.id,l.product_id)>($6::uuid,$7::uuid)
+ORDER BY j.id,l.product_id LIMIT 500
 `
 
 type ReservationsParams struct {
-	BusinessID uuid.UUID   `json:"business_id"`
-	ID         uuid.UUID   `json:"id"`
-	LastDay    string      `json:"last_day"`
-	FirstDay   string      `json:"first_day"`
-	Ids        []uuid.UUID `json:"ids"`
-	AfterID    uuid.UUID   `json:"after_id"`
+	BusinessID   uuid.UUID   `json:"business_id"`
+	ID           uuid.UUID   `json:"id"`
+	LastDay      string      `json:"last_day"`
+	FirstDay     string      `json:"first_day"`
+	Ids          []uuid.UUID `json:"ids"`
+	AfterID      uuid.UUID   `json:"after_id"`
+	AfterProduct uuid.UUID   `json:"after_product"`
 }
 
 type ReservationsRow struct {
-	LineID     uuid.UUID `json:"line_id"`
 	ID         uuid.UUID `json:"id"`
 	Name       string    `json:"name"`
 	JFirstDay  string    `json:"j_first_day"`
@@ -302,6 +437,7 @@ func (q *Queries) Reservations(ctx context.Context, arg ReservationsParams) ([]R
 		arg.FirstDay,
 		arg.Ids,
 		arg.AfterID,
+		arg.AfterProduct,
 	)
 	if err != nil {
 		return nil, err
@@ -311,7 +447,6 @@ func (q *Queries) Reservations(ctx context.Context, arg ReservationsParams) ([]R
 	for rows.Next() {
 		var i ReservationsRow
 		if err := rows.Scan(
-			&i.LineID,
 			&i.ID,
 			&i.Name,
 			&i.JFirstDay,
