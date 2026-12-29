@@ -1,27 +1,5 @@
 # SPDX-License-Identifier: Elastic-2.0
-#
-# release-me opens and updates the release pull request. The merge of that pull request is the
-# approval: this workflow then tags the commit and creates the release as a draft. It builds, signs
-# and publishes the api and app images with their SBOM and provenance, and the chart. Only
-# when all of them are there does it make the release public. Nobody runs a release by hand.
-#
-# Each image is built per platform, at the same time, on a runner of that platform: amd64 on
-# ubuntu-latest and arm64 on ubuntu-24.04-arm, without QEMU. A merge job per image then creates
-# the index from the digests, tags it with the version and signs it. The chart waits for them.
-#
-# A manual run with a tag repeats the publish for that existing tag, for example after a failure.
-# It works only on the default branch, and the tag must be on the default branch and have a
-# release. A repeat completes what is missing: a platform that is in the registry is not built
-# again, and an image that is in the registry is only signed if it has no signature. A version in
-# the registry is never overwritten.
-#
-# Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a
-# GitHub App that is installed on this repository with write access to contents, pull requests
-# and issues. Set them on the organization, or on this repository to override the organization.
-# Without the variable the job release is skipped, not failed. The publish jobs use GITHUB_TOKEN.
-#
-# After the first release the packages casecount-api, casecount-app and charts/casecount must be made public in the settings of GitHub, so that the images and the chart
-# can be pulled without a pull secret.
+# Deployments pin published tags, so retries must preserve their digests.
 name: release
 
 on:
