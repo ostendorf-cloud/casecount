@@ -18,7 +18,7 @@ networkPolicyIngressFrom: []
 # -- Peers that may reach the metrics port of the API, in the form of `NetworkPolicy` `from` entries. Empty creates no rule for the port, so no source may reach it.
 networkPolicyMetricsFrom: []
 
-# -- Required origin for the browser and API. HTTPS without a path. HTTP is for loopback tests only.
+# -- Required origin for the browser and API. HTTPS without a path. HTTP is for loopback tests only. Omit the default port (443 for HTTPS, 80 for HTTP).
 publicUrl: ""
 
 # The API server.

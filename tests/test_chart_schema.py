@@ -20,6 +20,9 @@ class Values(unittest.TestCase):
                     "https://user@example.org",
                     "https://example.org/path",
                     "https://example.org:70000",
+                    "https://example.org:443",
+                    "http://127.0.0.1:80",
+                    "http://localhost:80",
                 ]
             ]
             + [
@@ -46,6 +49,7 @@ class Values(unittest.TestCase):
                 {"app": {"privacyUrl": "javascript:alert(1)"}},
                 {"app": {"extraEnv": []}},
                 {"migrate": {"databaseUrlSecretName": ""}},
+                {"migrate": {"databaseUrlSecretKey": "..bad"}},
                 {"migrate": {"businessName": "  "}},
             ]
         ):

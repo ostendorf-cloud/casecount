@@ -318,7 +318,7 @@ def helm_steps(kubeconfig: str) -> list[Step]:
                         "-Atc",
                         "select name from businesses",
                     ],
-                    expect="Demo",
+                    expect="Demo $(PATH) $$",
                 ),
             ]
         )

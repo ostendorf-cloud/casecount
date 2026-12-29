@@ -59,7 +59,7 @@ spec:
           name: {{ required "set migrate.databaseUrlSecretName" $root.Values.migrate.databaseUrlSecretName | quote }}
           key: {{ $root.Values.migrate.databaseUrlSecretKey | quote }}
     - name: CASECOUNT_BUSINESS_NAME
-      value: {{ $root.Values.migrate.businessName | quote }}
+      value: {{ $root.Values.migrate.businessName | replace "$" "$$" | quote }}
   {{- with $root.Values.migrate.resources }}
   resources:
     {{- toYaml . | nindent 4 }}

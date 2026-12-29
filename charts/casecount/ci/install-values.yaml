@@ -16,7 +16,7 @@ app:
   imagePullPolicy: Never
   behindTlsProxy: false
 migrate:
-  businessName: Demo
+  businessName: Demo $(PATH) $$
   databaseUrlSecretName: casecount-database-owner
 networkPolicyEnabled: true
 networkPolicyIngressFrom:

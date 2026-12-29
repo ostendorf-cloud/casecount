@@ -52,3 +52,17 @@ tests:
               valueFrom:
                 secretKeyRef: {name: casecount-database-owner, key: url}
             - {name: CASECOUNT_BUSINESS_NAME, value: Demo}
+  - it: escapes dollars in literal business names
+    template: templates/job-migrate.yaml
+    set:
+      migrate.businessName: 'Demo $(PATH) $$'
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[1].value', value: 'Demo $$(PATH) $$$$'}
+  - it: keeps a custom port in the origin, allowed hosts and probes
+    template: templates/deployment-api.yaml
+    set:
+      publicUrl: https://crew.example.org:8443
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[0].value', value: 'https://crew.example.org:8443'}
+      - equal: {path: 'spec.template.spec.containers[0].env[1].value', value: 'crew.example.org:8443'}
+      - equal: {path: 'spec.template.spec.containers[0].startupProbe.httpGet.httpHeaders[0].value', value: 'crew.example.org:8443'}

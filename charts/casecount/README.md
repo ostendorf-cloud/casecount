@@ -134,4 +134,4 @@ Kubernetes: `>=1.30.0-0`
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for the API and the web app. The policies limit ingress only. |
 | networkPolicyIngressFrom | list | `[]` | Peers that may reach the HTTP port, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |
 | networkPolicyMetricsFrom | list | `[]` | Peers that may reach the metrics port of the API, in the form of `NetworkPolicy` `from` entries. Empty creates no rule for the port, so no source may reach it. |
-| publicUrl | string | `""` | Required origin for the browser and API. HTTPS without a path. HTTP is for loopback tests only. |
+| publicUrl | string | `""` | Required origin for the browser and API. HTTPS without a path. HTTP is for loopback tests only. Omit the default port (443 for HTTPS, 80 for HTTP). |
