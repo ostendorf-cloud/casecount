@@ -435,3 +435,14 @@ func (q *Queries) Units(ctx context.Context, arg UnitsParams) ([]UnitsRow, error
 	}
 	return items, nil
 }
+
+const userName = `-- name: UserName :one
+SELECT name FROM users WHERE id=$1
+`
+
+func (q *Queries) UserName(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, userName, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}

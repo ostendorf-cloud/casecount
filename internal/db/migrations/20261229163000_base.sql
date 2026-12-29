@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
  );
  ALTER TABLE users ENABLE ROW LEVEL SECURITY;
  ALTER TABLE users FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS own_profile ON users;
+CREATE POLICY own_profile ON users FOR SELECT TO casecount_app USING (id = nullif(current_setting('app.user_id',true),'')::uuid);
+GRANT SELECT ON users TO casecount_app;
 CREATE TABLE IF NOT EXISTS businesses (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     created_at timestamptz NOT NULL DEFAULT now(),

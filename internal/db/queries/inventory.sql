@@ -64,3 +64,6 @@ INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) V
 
 -- name: Changes :many
 SELECT id,delta,reason,note,created_by,created_at FROM stock_changes WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
+
+-- name: UserName :one
+SELECT name FROM users WHERE id=$1;
