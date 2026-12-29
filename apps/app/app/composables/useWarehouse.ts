@@ -69,6 +69,46 @@ export function useWarehouse() {
       return result
     },
   })
+  const firstDay = ref(today()),
+    lastDay = ref(today())
+  const impacts = ref<Models['Availability'][]>([])
+  const availability = ref<Models['Availability'][]>([])
+  const unavailable = ref(false)
+  const calculating = ref(false)
+  watch(
+    [firstDay, lastDay, query.data, query.asyncStatus],
+    async ([first_day, last_day, data], _, cleanup) => {
+      let current = true
+      cleanup(() => (current = false))
+      availability.value = []
+      unavailable.value = false
+      calculating.value = false
+      if (!data || !validDays(first_day, last_day)) return
+      const products = data.product ? [data.product.id] : data.products.map((p) => p.id)
+      if (!products.length) return
+      calculating.value = true
+      try {
+        const result = unwrap(
+          await $api.POST('/v1/businesses/{business_id}/availability', {
+            params: { path },
+            body: { products, first_day, last_day },
+          }),
+        )
+        if (current) availability.value = result.items
+      } catch {
+        if (current) unavailable.value = true
+      } finally {
+        if (current) calculating.value = false
+      }
+    },
+    { immediate: true },
+  )
+  function figure(id: string) {
+    return availability.value.find((a) => a.product_id === id)
+  }
+  function stock(result: unknown) {
+    impacts.value = (result as Models['Figures'] | undefined)?.items || []
+  }
   const message = ref(''),
     busy = ref(false)
   async function save(fn: () => Promise<void>) {
@@ -114,35 +154,56 @@ export function useWarehouse() {
   }
   function add(quantity: number) {
     return save(async () => {
-      unwrap(
-        await $api.POST('/v1/businesses/{business_id}/products/{product_id}/units', {
-          params: { path },
-          body: { quantity },
-        }),
+      stock(
+        unwrap(
+          await $api.POST('/v1/businesses/{business_id}/products/{product_id}/units', {
+            params: { path },
+            body: { quantity },
+          }),
+        ),
       )
     })
   }
   function edit(v: Models['Unit']) {
     return save(async () => {
-      unwrap(
-        await $api.PATCH('/v1/businesses/{business_id}/units/{unit_id}', {
-          params: { path: { ...path, unit_id: v.id } },
-          body: { serial_number: v.serial_number, note: v.note, state: v.state },
-        }),
+      stock(
+        unwrap(
+          await $api.PATCH('/v1/businesses/{business_id}/units/{unit_id}', {
+            params: { path: { ...path, unit_id: v.id } },
+            body: { serial_number: v.serial_number, note: v.note, state: v.state },
+          }),
+        ),
       )
     })
   }
   function change(body: Models['NewChange']) {
     return save(async () => {
-      unwrap(
-        await $api.POST('/v1/businesses/{business_id}/products/{product_id}/stock-changes', {
-          params: { path },
-          body,
-        }),
+      stock(
+        unwrap(
+          await $api.POST('/v1/businesses/{business_id}/products/{product_id}/stock-changes', {
+            params: { path },
+            body,
+          }),
+        ),
       )
     })
   }
-  return { ...query, product, archive, add, edit, change, message, busy }
+  return {
+    ...query,
+    firstDay,
+    lastDay,
+    figure,
+    unavailable,
+    calculating,
+    impacts,
+    product,
+    archive,
+    add,
+    edit,
+    change,
+    message,
+    busy,
+  }
 }
 export async function signOut() {
   const { $api } = useNuxtApp()

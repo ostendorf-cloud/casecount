@@ -24,9 +24,16 @@ const failed = ref(false)
     <div class="shell">
       <aside>
         <strong><Boxes aria-hidden="true" />Casecount</strong>
-        <NuxtLink v-if="route.path.includes('/equipment')" :to="path('/equipment')">{{
-          t('equipment')
-        }}</NuxtLink>
+        <NuxtLink
+          v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
+          :to="path('/equipment')"
+          >{{ t('equipment') }}</NuxtLink
+        >
+        <NuxtLink
+          v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
+          :to="path('/jobs')"
+          >{{ t('jobs') }}</NuxtLink
+        >
         <footer>
           <a :href="switchTo(other)" :lang="other">{{ other === 'de-DE' ? 'Deutsch' : 'English' }}</a>
           <UiButton
@@ -36,7 +43,7 @@ const failed = ref(false)
             ><SunMoon aria-hidden="true"
           /></UiButton>
           <UiButton
-            v-if="route.path.includes('/equipment')"
+            v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
             variant="outline"
             @click="signOut().catch(() => (failed = true))"
             >{{ t('out') }}</UiButton
@@ -165,7 +172,7 @@ select {
 }
 .item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 8rem 8rem;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 7rem);
   align-items: center;
   gap: 1rem;
   padding: 1rem 0;
@@ -205,10 +212,54 @@ small {
     align-items: center;
   }
   .item {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .item > :first-child {
-    grid-column: span 2;
+    grid-column: 1 / -1;
+  }
+}
+
+summary {
+  cursor: pointer;
+  padding-block: 0.65rem;
+}
+details,
+fieldset,
+article,
+.panel,
+.row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+details {
+  overflow: auto;
+}
+article > * + * {
+  margin-top: 0.7rem;
+}
+.paper {
+  display: none;
+}
+@media print {
+  aside,
+  .skip,
+  .no-print {
+    display: none !important;
+  }
+  .paper {
+    display: block;
+  }
+  .shell {
+    display: block;
+  }
+  article {
+    break-inside: avoid;
+  }
+  body,
+  main,
+  article {
+    background: white !important;
+    color: black !important;
   }
 }
 </style>

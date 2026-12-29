@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Elastic-2.0
+import { useQuery } from '@pinia/colada'
+import type { Models } from '@casecount/api-client'
+
+export function today() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+export function validDays(first: string, last: string) {
+  return (
+    first <= last &&
+    [first, last].every(
+      (d) =>
+        /^\d{4}-\d\d-\d\d$/.test(d) &&
+        d > '0000-12-31' &&
+        Number.isFinite(Date.parse(d)) &&
+        new Date(d).toISOString().startsWith(d),
+    )
+  )
+}
+export function submission(
+  plan: Models['Plan'],
+  state: Models['Plan']['state'],
+  review?: Models['Review'],
+): Models['Submission'] {
+  const next = { ...plan, state }
+  return {
+    plan: next,
+    acknowledge: review && samePlan(review.plan, next) ? review : undefined,
+  }
+}
+export function usePlanning() {
+  const { $api } = useNuxtApp()
+  const route = useRoute()
+  const job_id = String(route.params.id || '')
+  const cursor = computed(() => String(route.query.cursor || '') || undefined)
+  const query = useQuery({
+    key: () => ['planning', job_id, cursor.value || ''],
+    staleTime: 0,
+    gcTime: 0,
+    query: async () => {
+      const business_id = unwrap(await $api.GET('/v1/me')).businesses[0]!.id
+      const path = { business_id, job_id }
+      if (job_id)
+        return {
+          path,
+          job: unwrap(await $api.GET('/v1/businesses/{business_id}/jobs/{job_id}', { params: { path } })),
+        }
+      return {
+        path,
+        page: unwrap(
+          await $api.GET('/v1/businesses/{business_id}/jobs', {
+            params: { path, query: { cursor: cursor.value } },
+          }),
+        ),
+      }
+    },
+  })
+  return query
+}
+function samePlan(left: Models['Plan'], right: Models['Plan']) {
+  const key = (plan: Models['Plan']) =>
+    JSON.stringify(plan, (_, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+    )
+  return key(left) === key(right)
+}

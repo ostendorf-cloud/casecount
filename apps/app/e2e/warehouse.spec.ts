@@ -111,3 +111,67 @@ test('warehouse through the real API', async ({ page }) => {
   await page.reload()
   await expect(page.getByRole('alert')).toBeVisible()
 })
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test('pack and print ' + locale, async ({ page }) => {
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const base = process.env.CASECOUNT_TEST_URL!
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    const label = (key: string) => page.getByLabel(labels[key], { exact: true })
+    const check = async () => {
+      const issues = (await new AxeBuilder({ page }).analyze()).violations
+      expect(issues.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(base + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('link', { name: labels.jobs, exact: true }).click()
+    await expect(button('newJob')).toBeVisible()
+    await check()
+    const name = 'Tour ' + locale
+    await label('name').fill(name)
+    await button('newJob').click()
+    await page.getByText(labels.addLine, { exact: true }).click()
+    await page.getByRole('button', { name: 'Cable', exact: true }).click()
+    await label('quantity').fill('15')
+    await label('place').fill('Hall A')
+    await page.route(
+      '**/jobs/*',
+      (r) =>
+        r.request().method() === 'PATCH'
+          ? r.fulfill({ status: 500, json: { code: 'internal_error' } })
+          : r.continue(),
+      { times: 1 },
+    )
+    await button('save').click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(label('place')).toHaveValue('Hall A')
+    await button('confirm').click()
+    await expect(button('proceed')).toBeVisible()
+    await check()
+    await button('proceed').click()
+    await expect(page.getByText(labels.confirmed, { exact: true })).toBeVisible()
+    await page.getByRole('checkbox').click()
+    await button('save').click()
+    await expect(page.getByText(labels.saved, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('checkbox')).toBeChecked()
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.locator('aside')).toBeHidden()
+    await expect(button('save')).toBeHidden()
+    await expect(page.getByText(/☑/)).toBeVisible()
+    await expect(page.getByText(/Hall A/).first()).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
+    const job = page.url()
+    await page.getByRole('link', { name: labels.equipment, exact: true }).click()
+    await page.getByRole('link', { name: 'Cable', exact: true }).click()
+    await label('delta').fill('-1')
+    await button('change').click()
+    await expect(page.getByText(labels.impact)).toBeVisible()
+    await expect(page.getByRole('link', { name: new RegExp(name) }).first()).toBeVisible()
+    await page.goto(job)
+    await button('cancelJob').click()
+    await expect(button('reopen')).toBeVisible()
+  })
+}
