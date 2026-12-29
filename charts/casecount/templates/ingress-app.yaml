@@ -1,0 +1,37 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- if .Values.app.ingressEnabled }}
+{{- $values := .Values.app }}
+{{- $ctx := dict "root" . "component" "app" }}
+{{- $host := include "casecount.hostOf" .Values.publicUrl }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  {{- with include "casecount.annotations" (dict "root" . "extra" $values.ingressAnnotations) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $values.ingressClassName }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $values.ingressTlsSecret }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: "/"
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "casecount.componentName" $ctx }}
+                port:
+                  name: http
+{{- end }}

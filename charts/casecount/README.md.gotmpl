@@ -1,0 +1,42 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.homepageLine" . }}
+
+## Prepare the namespace
+
+Provision PostgreSQL 18 with the roles in [roles.sql](https://github.com/ostendorf-cloud/casecount/blob/main/build/postgres/roles.sql). Create these Secrets in the release namespace before installation. Keep credentials out of values files and command lines.
+
+| Value | Default key | Consumer |
+| --- | --- | --- |
+| `api.databaseUrlSecretName` | `url` | API as `casecount_app` |
+| `api.accountsDatabaseUrlSecretName` | `url` | Sessions as `casecount_accounts` |
+| `api.oidcClientSecretName` | `clientSecret` | Confidential OIDC client |
+| `migrate.databaseUrlSecretName` | `url` | Migration Job as `casecount_migrate` |
+
+Copy [minimal-values.yaml](https://github.com/ostendorf-cloud/casecount/blob/main/charts/casecount/ci/minimal-values.yaml) to `crew.yaml` and replace the sample settings. Use an HTTPS origin without a trailing slash for `publicUrl`. Register `<publicUrl>/v1/auth/callback` for the authorization code flow with PKCE. The issuer must provide verified email addresses. Set the allowed addresses and the initial business name.
+
+## Routes and access
+
+Enable either `httpRouteEnabled` with the same `httpRouteParentRefs` or `ingressEnabled` with the same class and TLS settings under both `api` and `app`. Both options default to off. An external proxy can also forward the original Host and path. Send the longer prefix `/v1` to the API, including sign-in and callback. Send `/` to the app for SPA fallback. The public `/config.json` contains the origin and optional legal links.
+
+Keep port 9090 internal. With `networkPolicyEnabled` and an enforcing cluster, only `networkPolicyMetricsFrom` peers can scrape it. An empty list denies all scrapers. Empty `networkPolicyIngressFrom` allows HTTP from any source. Set it to the proxy peers to restrict HTTP. The Helm test can always reach HTTP. The chart leaves egress to the cluster operator.
+
+## Install and upgrade
+
+Set `VERSION` to the verified release version without its leading v. Use a namespace that already contains the Secrets.
+
+```sh
+helm upgrade --install casecount oci://ghcr.io/ostendorf-cloud/charts/casecount \
+  --namespace casecount --version "$VERSION" --values crew.yaml --wait
+helm test casecount --namespace casecount
+```
+
+Back up both schemas before upgrading. Run the same commands with the next version. The hook runs migrations before either operation and stops the release on failure. Existing businesses keep their names. Inspect the failed Job before retrying because the next attempt removes it. Restart the affected pods after rotating Secrets.
+
+{{ template "chart.sourcesSection" . }}
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}

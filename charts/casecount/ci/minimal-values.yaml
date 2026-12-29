@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Elastic-2.0
+publicUrl: https://crew.example.org
+api:
+  allowedEmails: [crew@example.org]
+  oidcIssuer: https://login.example.org/realms/crew
+  oidcClientId: casecount
+  databaseUrlSecretName: casecount-database
+  accountsDatabaseUrlSecretName: casecount-database-accounts
+  oidcClientSecretName: casecount-oidc
+migrate:
+  businessName: Demo
+  databaseUrlSecretName: casecount-database-owner

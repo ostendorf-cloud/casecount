@@ -1,0 +1,67 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- /*
+The migration runs once per install and upgrade, before the new server pods start. It connects as the
+owner of the database and gets no other Secret.
+*/}}
+{{- $values := .Values.api }}
+{{- $ctx := dict "root" . "component" "migrate" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  annotations:
+    {{- include "casecount.annotations" (dict "root" . "extra" (dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded")) | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.migrate.deadlineSeconds }}
+  template:
+    metadata:
+      {{- with include "casecount.annotations" (dict "root" .) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "casecount.labels" $ctx | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # The Job runs before the install creates the ServiceAccounts of the chart.
+      automountServiceAccountToken: false
+      {{- with include "casecount.podSecurityContext" $values }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- include "casecount.migrateContainer" (dict "root" . "name" "migrate") | nindent 8 }}
+      {{- with include "casecount.scheduling" $values }}
+      {{- . | nindent 6 }}
+      {{- end }}
+{{- define "casecount.migrateContainer" -}}
+{{- $root := .root }}
+{{- $values := $root.Values.api }}
+- name: {{ .name }}
+  image: {{ include "casecount.image" (dict "root" $root "values" $values) | quote }}
+  imagePullPolicy: {{ $values.imagePullPolicy }}
+  args: [{{ .name | quote }}]
+  {{- with include "casecount.securityContext" $values }}
+  securityContext:
+    {{- . | nindent 4 }}
+  {{- end }}
+  env:
+    - name: CASECOUNT_MIGRATE_DATABASE_URL
+      valueFrom:
+        secretKeyRef:
+          name: {{ required "set migrate.databaseUrlSecretName" $root.Values.migrate.databaseUrlSecretName | quote }}
+          key: {{ $root.Values.migrate.databaseUrlSecretKey | quote }}
+    - name: CASECOUNT_BUSINESS_NAME
+      value: {{ $root.Values.migrate.businessName | quote }}
+  {{- with $root.Values.migrate.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

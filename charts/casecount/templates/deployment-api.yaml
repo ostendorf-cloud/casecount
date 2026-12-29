@@ -1,0 +1,139 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- if and (hasPrefix "http://" .Values.api.oidcIssuer) (not (regexMatch "^https?://(localhost|127[.]0[.]0[.]1)(:|$)" .Values.publicUrl)) }}
+{{- fail "HTTP issuer requires a loopback publicUrl" }}
+{{- end }}
+{{- $values := .Values.api }}
+{{- range $ref := list "databaseUrl" "accountsDatabaseUrl" "oidcClient" }}
+{{- if and (eq $.Values.migrate.databaseUrlSecretName (index $values (print $ref "SecretName"))) (eq $.Values.migrate.databaseUrlSecretKey (index $values (print $ref "SecretKey"))) }}
+{{- fail "the migration Secret key must be exclusive to the Job" }}
+{{- end }}
+{{- end }}
+{{- $ctx := dict "root" . "component" "api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "casecount.componentName" $ctx }}
+  labels:
+    {{- include "casecount.labels" $ctx | nindent 4 }}
+  {{- with include "casecount.annotations" (dict "root" .) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "casecount.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with include "casecount.annotations" (dict "root" . "extra" $values.podAnnotations) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "casecount.labels" (dict "root" . "component" "api" "extra" $values.podLabels) | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "casecount.serviceAccountName" (dict "root" . "component" "api" "values" $values) }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ include "casecount.terminationGracePeriod" . }}
+      {{- with include "casecount.podSecurityContext" $values }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: api
+          image: {{ include "casecount.image" (dict "root" . "values" $values) | quote }}
+          imagePullPolicy: {{ $values.imagePullPolicy }}
+          args: ["serve"]
+          {{- with include "casecount.securityContext" $values }}
+          securityContext:
+            {{- . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: CASECOUNT_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: CASECOUNT_ALLOWED_HOSTS
+              value: {{ prepend $values.allowedHosts (include "casecount.host" .) | uniq | join "," | quote }}
+            - name: CASECOUNT_ALLOWED_EMAILS
+              value: {{ join "," $values.allowedEmails | quote }}
+            - name: CASECOUNT_OIDC_ISSUER
+              value: {{ $values.oidcIssuer | quote }}
+            - name: CASECOUNT_OIDC_CLIENT_ID
+              value: {{ $values.oidcClientId | quote }}
+            - name: CASECOUNT_OIDC_NAME
+              value: {{ $values.oidcName | quote }}
+            - name: CASECOUNT_TRUSTED_PROXY_HEADER
+              value: {{ $values.trustedProxyHeader | quote }}
+            - name: CASECOUNT_LOG_LEVEL
+              value: {{ $values.logLevel | quote }}
+            - name: CASECOUNT_SHUTDOWN_TIMEOUT
+              value: {{ printf "%ds" (int $values.shutdownTimeoutSeconds) | quote }}
+            - name: CASECOUNT_SHUTDOWN_DRAIN_DELAY
+              value: {{ printf "%ds" (int $values.shutdownDrainSeconds) | quote }}
+            - name: CASECOUNT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.databaseUrlSecretName | quote }}
+                  key: {{ $values.databaseUrlSecretKey | quote }}
+            - name: CASECOUNT_ACCOUNTS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.accountsDatabaseUrlSecretName | quote }}
+                  key: {{ $values.accountsDatabaseUrlSecretKey | quote }}
+            - name: CASECOUNT_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.oidcClientSecretName | quote }}
+                  key: {{ $values.oidcClientSecretKey | quote }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ include "casecount.host" . | quote }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ include "casecount.host" . | quote }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ include "casecount.host" . | quote }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- with $values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "casecount.scheduling" $values }}
+      {{- . | nindent 6 }}
+      {{- end }}
