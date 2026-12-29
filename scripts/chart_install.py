@@ -7,10 +7,12 @@ import os
 import platform
 import secrets
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -264,6 +266,21 @@ def probe(
     )
 
 
+def stage_chart(directory: Path) -> None:
+    # Discovery and the browser need the same loopback issuer before Helm waits for readiness.
+    chart = shutil.copytree(CHART, directory / PROJECT)
+    deployment = chart / "templates/deployment-api.yaml"
+    template = deployment.read_text(encoding="utf-8")
+    marker = "      containers:\n"
+    if template.count(marker) != 1:
+        raise ValueError(f"{deployment}: expected one pod container list")
+    containers = (CHART / "ci/stub-containers.yaml").read_text(encoding="utf-8")
+    deployment.write_text(
+        template.replace(marker, marker + textwrap.indent(containers, " " * 8)),
+        encoding="utf-8",
+    )
+
+
 def helm_steps(kubeconfig: str) -> list[Step]:
     flags = ["--kubeconfig", kubeconfig, "--namespace", NAMESPACE]
     kube = ["kubectl", *flags]
@@ -286,25 +303,15 @@ def helm_steps(kubeconfig: str) -> list[Step]:
                         "helm",
                         action,
                         RELEASE,
-                        str(CHART),
+                        str(Path(kubeconfig).parent / PROJECT),
                         *flags,
+                        "--wait",
+                        "--wait-for-jobs",
+                        "--rollback-on-failure",
                         "-f",
                         str(CHART / "ci/install-values.yaml"),
                         "--set-string",
                         f"app.imprintUrl={link}",
-                    ],
-                ),
-                # Both discovery and the browser must see the same loopback issuer. This patch
-                # stays outside the chart, including the packaged release.
-                Step(
-                    "attach loopback issuer and browser",
-                    [
-                        *kube,
-                        "patch",
-                        "deployment",
-                        API,
-                        "--patch-file",
-                        str(CHART / "ci/stub-patch.yaml"),
                     ],
                 ),
                 *(
@@ -527,6 +534,11 @@ def main(argv: list[str]) -> int:
         return 1
 
     with tempfile.TemporaryDirectory() as archive_dir:
+        try:
+            stage_chart(Path(archive_dir))
+        except (OSError, ValueError) as error:
+            print(f"chart_install: {error}", file=sys.stderr)
+            return 1
         return run_install(
             engine,
             cluster_name(os.getpid()),

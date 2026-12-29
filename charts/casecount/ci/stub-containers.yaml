@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Elastic-2.0
+- name: issuer
+  image: localhost/casecount-stub:local
+  imagePullPolicy: Never
+  env:
+    - name: CASECOUNT_PUBLIC_URL
+      value: http://127.0.0.1:8080
+    - name: CASECOUNT_OIDC_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef: {name: casecount-oidc, key: clientSecret}
+- name: browser
+  image: localhost/casecount-ci-curl:local
+  imagePullPolicy: Never
+  command: ["sleep", "1800"]

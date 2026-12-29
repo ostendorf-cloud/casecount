@@ -4,6 +4,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -19,14 +20,41 @@ class Install(unittest.TestCase):
             patch.object(subprocess, "check_output", return_value="postgres\n"),
             patch.object(subprocess, "run", return_value=Mock(returncode=0)) as build,
             patch.object(ci, "free_port", return_value=6444),
-            patch.object(ci, "run_install", return_value=0),
+            patch.object(ci, "run_install") as install,
         ):
+
+            def check_staged(*args: object) -> int:
+                chart = Path(str(args[2])) / ci.PROJECT
+                api = (chart / "templates/deployment-api.yaml").read_text(encoding="utf-8")
+                self.assertIn(ci.STUB_IMAGE, api)
+                self.assertIn(ci.CURL_IMAGE, api)
+                return 0
+
+            install.side_effect = check_staged
             self.assertEqual(ci.main(["chart_install.py", "docker compose"]), 0)
         build.assert_called_once()
         self.assertEqual(
             build.call_args.args[0],
             ["docker", "compose", "--profile", "app", "build", "migrate", "app", "oidc-stub"],
         )
+
+    def test_helm_waits_with_loopback_containers_already_present(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            chart = Path(directory) / ci.PROJECT
+            template = Path("templates/deployment-api.yaml")
+            original = (ci.CHART / template).read_text(encoding="utf-8")
+            ci.stage_chart(Path(directory))
+            plan = ci.steps("docker", "test", directory, 6444, "postgres")
+            for action in ("install", "upgrade"):
+                with self.subTest(action=action):
+                    cmd = next(s.command for s in plan if s.command[:2] == ["helm", action])
+                    for flag in ("--wait", "--wait-for-jobs", "--rollback-on-failure"):
+                        self.assertIn(flag, cmd)
+                    self.assertEqual(Path(cmd[3]), chart)
+                    staged = (chart / template).read_text(encoding="utf-8")
+                    for container in ("issuer", "browser", "api"):
+                        self.assertIn(f"        - name: {container}\n", staged)
+            self.assertEqual((ci.CHART / template).read_text(encoding="utf-8"), original)
 
     def test_build_inputs_and_hook_order(self):
         plan = ci.steps("docker", "test", "tmp", 6444, "postgres")
