@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Elastic-2.0
+-- name: Admit :exec
+SELECT admit(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_name)::text);
+
+-- name: Businesses :many
+SELECT id,name FROM businesses ORDER BY id LIMIT 100;
+
+-- name: Business :one
+SELECT id FROM businesses WHERE id=$1;
+
+-- name: Products :many
+SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,
+ CASE WHEN p.tracking='unit' THEN u.owned ELSE c.total END::bigint AS owned,
+ CASE WHEN p.tracking='unit' THEN u.usable ELSE c.total END::bigint AS usable
+FROM products p
+CROSS JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE state <> 'retired') AS owned,
+ count(*) FILTER(WHERE state='ready') AS usable FROM units
+ WHERE business_id=p.business_id AND product_id=p.id
+) u
+CROSS JOIN LATERAL (
+ SELECT coalesce(sum(delta),0)::bigint AS total FROM stock_changes
+ WHERE business_id=p.business_id AND product_id=p.id
+) c
+WHERE p.business_id=$1 AND p.id>sqlc.arg(after_id)::uuid
+AND (sqlc.narg(target)::uuid IS NULL OR p.id=sqlc.narg(target))
+AND (sqlc.narg(target)::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=sqlc.arg(archived)::boolean)
+AND (sqlc.arg(kind)::text='' OR p.tracking=sqlc.arg(kind))
+AND (strpos(lower(p.name),lower(sqlc.arg(search)::text))>0 OR strpos(lower(p.manufacturer),lower(sqlc.arg(search)))>0 OR strpos(lower(p.category),lower(sqlc.arg(search)))>0)
+ORDER BY p.id LIMIT sqlc.arg(page_size);
+
+-- name: CreateProduct :one
+INSERT INTO products(business_id,name,manufacturer,category,description,tracking)
+VALUES($1,$2,$3,$4,$5,$6) RETURNING id;
+
+-- name: LockProduct :one
+SELECT id,tracking,archived_at FROM products WHERE business_id=$1 AND id=$2 FOR UPDATE;
+
+-- name: EditProduct :exec
+UPDATE products SET name=coalesce(sqlc.narg(name),name),manufacturer=coalesce(sqlc.narg(manufacturer),manufacturer),
+category=coalesce(sqlc.narg(category),category),description=coalesce(sqlc.narg(description),description),
+tracking=coalesce(sqlc.narg(tracking),tracking),updated_at=now()
+WHERE business_id=$1 AND id=$2;
+
+-- name: Archive :exec
+UPDATE products SET archived_at=CASE WHEN sqlc.arg(archive)::boolean THEN now() END,updated_at=now() WHERE business_id=$1 AND id=$2;
+
+-- name: Allocate :one
+UPDATE businesses SET next_unit_number=next_unit_number+sqlc.arg(amount)::integer,updated_at=now()
+WHERE id=$1 RETURNING next_unit_number;
+
+-- name: AddUnits :exec
+INSERT INTO units(business_id,product_id,number) SELECT $1,$2,generate_series(sqlc.arg(first_number)::integer,sqlc.arg(last_number)::integer);
+
+-- name: Units :many
+SELECT id,number,serial_number,note,state FROM units WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
+
+-- name: EditUnit :one
+UPDATE units SET serial_number=coalesce(sqlc.narg(serial_number),serial_number),note=coalesce(sqlc.narg(note),note),
+state=coalesce(sqlc.narg(state),state),updated_at=now() WHERE business_id=$1 AND id=$2 RETURNING product_id;
+
+-- name: Change :exec
+INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6);
+
+-- name: Changes :many
+SELECT id,delta,reason,note,created_by,created_at FROM stock_changes WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
