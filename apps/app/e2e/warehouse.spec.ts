@@ -176,6 +176,8 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     const product = 'Cable ' + locale
     await button('add').click()
     await label('name').fill(product)
+    await label('rentable').check()
+    await label('dayRate').fill('125')
     await page.getByLabel(labels.tracking).first().selectOption('count')
     await button('save').click()
     await label('delta').fill('12')
@@ -258,6 +260,17 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.reload()
     await expect(page.getByRole('checkbox')).toBeChecked()
     await capture(page, locale, 'packing')
+    await page.getByText(labels.quote, { exact: true }).click()
+    await page.getByText(labels.localContact, { exact: true }).click()
+    await label('customerName').fill('Demo')
+    await button('saveCustomer').click()
+    await label('chargeDays').fill('2')
+    await button('prepare').click()
+    await expect(page.getByText(new RegExp(labels.netTotal + '.*Demo'))).toBeVisible()
+    await check()
+    await capture(page, locale, 'quote')
+    await page.reload()
+    await expect(page.getByRole('checkbox')).toBeChecked()
     await page.emulateMedia({ media: 'print' })
     await expect(page.locator('aside')).toBeHidden()
     await expect(button('save')).toBeHidden()
@@ -719,3 +732,84 @@ test('identify a newer parent case after ten older children', { tag: '@movement'
   await details.locator('summary').click()
   await expect(details.locator('p').filter({ hasText: 'Microphone case · Unit ' + number })).toBeVisible()
 })
+
+for (const locale of ['en-US', 'de-DE']) {
+  test('review a saved draft ' + locale, { tag: '@quote' }, async ({ page }) => {
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const base = process.env.CASECOUNT_TEST_URL!
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    const field = (key: string) => page.getByLabel(labels[key])
+    await page.goto(base + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await expect(button('add')).toBeVisible()
+    const id = await page.evaluate(async (language) => {
+      const request = async (path: string, body?: object) => {
+        const response = await fetch(
+          path,
+          body
+            ? {
+                method: 'POST',
+                headers: {
+                  'X-CSRF-Token':
+                    document.cookie
+                      .split('; ')
+                      .find((v) => v.startsWith('__Host-csrf='))
+                      ?.split('=')[1] ?? '',
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(body),
+              }
+            : {},
+        )
+        if (!response.ok) throw new Error(path + response.status)
+        if (response.status !== 204) return response.json()
+      }
+      const prefix = '/v1/businesses/' + (await request('/v1/me')).businesses[0].id
+      const lines = []
+      for (const rentable of [true, false]) {
+        const name = rentable ? 'Mixer' : language === 'de-DE' ? 'Kabel' : 'Cable'
+        const item = await request(prefix + '/products', {
+          name,
+          tracking: 'count',
+          rentable,
+          day_rate_cents: rentable ? 2500 : undefined,
+        })
+        await request(prefix + '/products/' + item.id + '/stock-changes', { delta: 4, reason: 'purchase' })
+        lines.push({ product_id: item.id, quantity: rentable ? 2 : 1, packed: false, picks: [] })
+      }
+      return (
+        await request(prefix + '/jobs', {
+          name: 'Festival',
+          state: 'draft',
+          first_day: '2027-05-01',
+          last_day: '2027-05-03',
+          lines,
+        })
+      ).id
+    }, locale)
+    await page.goto(base + '/' + locale + '/jobs/' + id)
+    await button('confirm').click()
+    await expect(page.getByText(labels.confirmed, { exact: true })).toBeVisible()
+    await page.getByText(labels.quote, { exact: true }).click()
+    await page.getByRole('combobox', { name: labels.customer, exact: true }).selectOption({ label: 'Demo' })
+    await field('chargeDays').fill('2')
+    const discount = page.getByRole('combobox', { name: labels.discount, exact: true })
+    await discount.first().selectOption('amount')
+    await page.getByRole('spinbutton', { name: labels.amountCents }).fill('500')
+    await field('discountReason').first().fill('Festival')
+    await discount.last().selectOption('percent')
+    await field('discountReason').last().fill('Demo')
+    await button('prepare').click()
+    await expect(page.getByText(/85[.,]00/)).toBeVisible()
+    await page.getByRole('combobox', { name: labels.vatRate, exact: true }).selectOption('1900')
+    await button('sendQuote').click()
+    await expect(button('retryQuote')).toBeVisible()
+    await capture(page, locale, 'retry')
+    await button('retryQuote').click()
+    await expect(page.getByRole('link', { name: labels.reviewQuote })).toHaveAttribute(
+      'href',
+      /\/quotes\/[a-f0-9-]+$/,
+    )
+    await capture(page, locale, 'draft')
+  })
+}

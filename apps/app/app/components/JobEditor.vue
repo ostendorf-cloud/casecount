@@ -152,6 +152,15 @@ function print() {
 function toggle(line: Models['PackingLine'], id: string) {
   line.picks = line.picks.includes(id) ? line.picks.filter((k) => k !== id) : [...line.picks, id]
 }
+function quoteSaved(version: string) {
+  const saved = JSON.parse(savedPlan)
+  saved.version = version
+  savedPlan = JSON.stringify(saved)
+  applying = true
+  plan.value.version = version
+  applying = false
+  currentFigures.value = true
+}
 </script>
 <template>
   <section :class="{ 'no-print': !currentFigures }">
@@ -283,6 +292,14 @@ function toggle(line: Models['PackingLine'], id: string) {
         </template>
       </details>
     </section>
+    <JobQuote
+      v-if="planning && JSON.stringify(plan) === savedPlan"
+      :job="job"
+      :business="business"
+      :version="plan.version"
+      :confirmed="plan.state === 'confirmed'"
+      @saved="quoteSaved"
+    />
   </section>
 </template>
 

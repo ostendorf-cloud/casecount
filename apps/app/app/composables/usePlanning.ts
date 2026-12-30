@@ -79,8 +79,8 @@ export function usePlanning() {
   })
   return query
 }
-function samePlan(left: Models['Plan'], right: Models['Plan']) {
-  const key = (plan: Models['Plan']) =>
+export function samePlan<T>(left: T, right: T) {
+  const key = (plan: T) =>
     JSON.stringify(plan, (_, value) =>
       value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
@@ -128,4 +128,43 @@ export function useHandoverPlan() {
 
 export function exceedsMoveLimit(chosen: number, affected: number) {
   return chosen > 100 || affected > 1000
+}
+
+export function moneyText(cents: string, locale: string) {
+  const whole = BigInt(cents) / 100n
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' })
+    .formatToParts(whole)
+    .map((part) => (part.type === 'fraction' ? cents.padStart(2, '0').slice(-2) : part.value))
+    .join('')
+}
+export function useQuotes(business_id: string, job_id: string) {
+  const { $api } = useNuxtApp()
+  const path = { business_id, job_id }
+  const endpoint = '/v1/businesses/{business_id}/jobs/{job_id}/quote'
+  return {
+    get: async () => unwrap(await $api.GET(endpoint, { params: { path } })),
+    save: async (body: Models['QuoteSettings']) =>
+      unwrap(await $api.POST(endpoint, { params: { path }, body })),
+    send: async (body: Models['SendQuote']) =>
+      unwrap(
+        await $api.POST('/v1/businesses/{business_id}/jobs/{job_id}/quote/send', { params: { path }, body }),
+      ),
+    retry: async () =>
+      unwrap(await $api.POST('/v1/businesses/{business_id}/jobs/{job_id}/quote/retry', { params: { path } })),
+    customers: async (search?: string, cursor?: string) =>
+      unwrap(
+        await $api.GET('/v1/businesses/{business_id}/customers', {
+          params: { path, query: { search, cursor } },
+        }),
+      ),
+    contact: async (body: Models['CustomerInput'], customer_id?: string) =>
+      customer_id
+        ? unwrap(
+            await $api.PATCH('/v1/businesses/{business_id}/customers/{customer_id}', {
+              params: { path: { business_id, customer_id } },
+              body,
+            }),
+          )
+        : unwrap(await $api.POST('/v1/businesses/{business_id}/customers', { params: { path }, body })),
+  }
 }

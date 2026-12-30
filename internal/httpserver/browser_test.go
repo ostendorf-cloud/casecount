@@ -4,21 +4,32 @@
 package httpserver_test
 
 import (
+	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
+	"github.com/google/uuid"
+	"github.com/ostendorf-cloud/casecount/internal/config"
+	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
 func TestBrowser(t *testing.T) {
 	// Separate fixtures keep the OIDC round trips within the per-client rate limit.
-	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement") })
+	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement|@quote") })
 	t.Run("movements", func(t *testing.T) { browser(t, "--grep", "@movement") })
+
+	t.Run("quote", func(t *testing.T) { browser(t, "--grep", "@quote") })
 	for _, locale := range []string{"en-US", "de-DE"} {
 		t.Run("deletion/"+locale, func(t *testing.T) { browser(t, "--grep", "@deletion-"+locale) })
 	}
@@ -31,7 +42,11 @@ func browser(t *testing.T, filter, tag string) {
 	addr := ln.Addr().String()
 	target, e := url.Parse("http://" + addr)
 	must(t, e)
-	srv, _, _, _ := tlsFixture(t, httputil.NewSingleHostReverseProxy(target))
+	srv, _, _, _ := tlsFixture(t, httputil.NewSingleHostReverseProxy(target), func(cfg *config.Config, cluster dbtest.Cluster) {
+		if tag == "@quote" {
+			quoteFixture(t, cfg, cluster)
+		}
+	})
 	base := srv.URL
 	home := t.TempDir()
 	nss := filepath.Join(home, ".pki", "nssdb")
@@ -67,4 +82,41 @@ func browser(t *testing.T, filter, tag string) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	must(t, cmd.Run())
+}
+
+func quoteFixture(t *testing.T, cfg *config.Config, c dbtest.Cluster) {
+	t.Helper()
+	var b uuid.UUID
+	must(t, c.Owner.QueryRow(t.Context(), "SELECT id FROM businesses LIMIT 1").Scan(&b))
+	customer := uuid.Must(uuid.NewV7())
+	contact := map[string]any{"id": customer, "name": "Demo", "archived": false}
+	var mu sync.Mutex
+	attempts := map[string]string{}
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/businesses/" + b.String() + "/customers":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{contact}, "next_cursor": ""})
+		case "/v1/businesses/" + b.String() + "/customers/" + customer.String():
+			_ = json.NewEncoder(w).Encode(contact)
+		case "/v1/businesses/" + b.String() + "/quotes":
+			data, _ := io.ReadAll(r.Body)
+			key := r.Header.Get("Idempotency-Key")
+			mu.Lock()
+			defer mu.Unlock()
+			if attempts[key] == "" {
+				attempts[key] = string(data)
+				panic(http.ErrAbortHandler)
+			}
+			if attempts[key] != string(data) {
+				t.Error("draft changed on retry")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"quote_id": key})
+		default:
+			t.Error("unexpected Solobill request")
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(remote.Close)
+	cfg.Solobill = map[uuid.UUID]config.Connection{b: {Business: b, Server: remote.URL, Credential: config.Secret(rand.Text())}}
 }

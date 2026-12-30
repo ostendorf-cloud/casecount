@@ -156,6 +156,7 @@ export function useWarehouse() {
   }
   const localePath = useLocalePath()
   function product(body: Models['NewProduct']) {
+    if (!body.rentable) body = { ...body, day_rate_cents: undefined }
     return save(async () => {
       if (pid.value) {
         unwrap(

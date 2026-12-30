@@ -5,6 +5,8 @@ const props = defineProps<{ item?: Models['Product']; busy: boolean }>()
 const emit = defineEmits<{ save: [Models['NewProduct']]; cancel: [] }>()
 const { t } = useI18n()
 const form = reactive<Models['NewProduct']>({
+  rentable: props.item?.rentable ?? false,
+  day_rate_cents: props.item?.day_rate_cents ?? undefined,
   name: props.item?.name ?? '',
   tracking: props.item?.tracking ?? 'unit',
   category: props.item?.category ?? '',
@@ -25,6 +27,11 @@ const form = reactive<Models['NewProduct']>({
     <label>{{ t('manufacturer') }}<input v-model="form.manufacturer" maxlength="120" /></label>
     <label>{{ t('category') }}<input v-model="form.category" maxlength="120" /></label>
     <label>{{ t('description') }}<textarea v-model="form.description" maxlength="2000" /></label>
+    <label><input v-model="form.rentable" type="checkbox" />{{ t('rentable') }}</label
+    ><label v-if="form.rentable"
+      >{{ t('dayRate')
+      }}<input v-model.number="form.day_rate_cents" type="number" required min="0" max="10000000000"
+    /></label>
     <div class="row">
       <UiButton type="submit" :disabled="busy">{{ t('save') }}</UiButton><UiButton
         type="button"

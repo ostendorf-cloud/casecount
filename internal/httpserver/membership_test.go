@@ -26,12 +26,15 @@ import (
 	"github.com/ostendorf-cloud/casecount/internal/oidcstub"
 )
 
-func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.Stub, dbtest.Cluster, *auth.Service) {
+func tlsFixture(t *testing.T, site http.Handler, setup ...func(*config.Config, dbtest.Cluster)) (*httptest.Server, *oidcstub.Stub, dbtest.Cluster, *auth.Service) {
 	t.Helper()
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	base := "https://" + srv.Listener.Addr().String()
 	cfg := config.Config{Provider: "Crew ID", Public: base, Hosts: []string{srv.Listener.Addr().String()}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	for _, configure := range setup {
+		configure(&cfg, c)
+	}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{base + "/v1/auth/callback", base + "/v1/oidc/crew/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewTLSServer(stub.Handler())
