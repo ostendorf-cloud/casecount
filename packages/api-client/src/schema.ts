@@ -4,6 +4,70 @@
  */
 
 export interface paths {
+    "/v1/businesses/{business_id}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave the business
+         * @description Leave the business. Requires a current session and permission in this business.
+         */
+        post: operations["leaveBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Remove a member. Requires a current session and permission in this business.
+         */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        /**
+         * Set the role of a member
+         * @description Set the role of a member. Requires a current session and permission in this business.
+         */
+        patch: operations["changeRole"];
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List members as an owner
+         * @description List members as an owner. Requires a current session and permission in this business.
+         */
+        get: operations["listMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -332,6 +396,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description MemberPage fields for business membership. */
+        MemberPage: {
+            items: components["schemas"]["Member"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        /** @description RoleChange fields for business membership. */
+        RoleChange: {
+            role: components["schemas"]["Role"];
+        };
+        /** @description Member fields for business membership. */
+        Member: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example Crew */
+            name: string;
+            /**
+             * Format: email
+             * @example crew@example.org
+             */
+            email: string;
+            role: components["schemas"]["Role"];
+        };
         /**
          * @description Permissions within one business.
          * @example owner
@@ -724,7 +817,7 @@ export interface components {
              * @example invalid_request
              * @enum {string}
              */
-            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "stale_job" | "invalid_pick";
+            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "last_owner" | "stale_job" | "invalid_pick";
             /** @example Invalid request */
             detail: string;
             /**
@@ -798,6 +891,160 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    leaveBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Leave the business */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the user.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remove a member */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the user.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChange"];
+            };
+        };
+        responses: {
+            /** @description Set the role of a member */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMembers: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Last ID of the previous page.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List members as an owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPage"];
+                };
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     currentUser: {
         parameters: {
             query?: never;

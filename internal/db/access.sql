@@ -86,3 +86,65 @@ BEGIN
  UPDATE public.businesses SET owner_initialized=true,pending_owner=CASE WHEN person IS NULL THEN lower(address) END,updated_at=now() WHERE id=b.id;
 END $$;
 REVOKE ALL ON FUNCTION public.initialize_owner(text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.is_owner(b uuid) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT EXISTS(SELECT FROM public.business_members m JOIN accounts_go.accounts a ON a.id=m.user_id
+ WHERE m.business_id=b AND m.role='owner' AND a.deleted_at IS NULL
+ AND m.user_id=nullif(current_setting('app.user_id',true),'')::uuid)
+$$;
+
+CREATE OR REPLACE FUNCTION public.members(b uuid,after_id uuid) RETURNS SETOF jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'role',m.role)
+ FROM public.business_members m JOIN public.users u ON u.id=m.user_id
+ JOIN accounts_go.accounts a ON a.id=u.id AND a.deleted_at IS NULL
+ WHERE m.business_id=b AND public.is_owner(b) AND u.id>after_id ORDER BY u.id LIMIT 51
+$$;
+
+CREATE OR REPLACE FUNCTION public.last_owner(b uuid,person uuid) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT EXISTS(SELECT FROM public.business_members WHERE business_id=b AND user_id=person AND role='owner')
+ AND NOT EXISTS(SELECT FROM public.business_members m JOIN accounts_go.accounts a ON a.id=m.user_id
+ WHERE m.business_id=b AND m.user_id<>person AND m.role='owner' AND a.deleted_at IS NULL)
+$$;
+
+CREATE OR REPLACE FUNCTION public.change_membership(b uuid,person uuid,new_role text) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+ PERFORM FROM public.businesses WHERE id=b FOR UPDATE;
+ IF NOT public.is_owner(b) AND (new_role IS DISTINCT FROM '' OR person IS DISTINCT FROM nullif(current_setting('app.user_id',true),'')::uuid) THEN
+  RETURN 'forbidden';
+ END IF;
+ IF new_role<>'owner' AND public.last_owner(b,person) THEN RETURN 'last_owner'; END IF;
+ IF new_role='' THEN
+  DELETE FROM public.business_members WHERE user_id=person AND business_id=b;
+ ELSE
+  UPDATE public.business_members SET role=new_role,updated_at=now() WHERE user_id=person AND business_id=b
+   AND EXISTS(SELECT FROM accounts_go.accounts WHERE id=person AND deleted_at IS NULL);
+ END IF;
+ IF NOT FOUND THEN RETURN 'missing'; END IF;
+ RETURN 'ok';
+END $$;
+
+CREATE OR REPLACE FUNCTION public.can_delete(person uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+ PERFORM FROM public.businesses WHERE id IN (SELECT business_id FROM public.business_members WHERE user_id=person) ORDER BY id FOR UPDATE;
+ RETURN NOT EXISTS(SELECT FROM public.business_members WHERE user_id=person AND public.last_owner(business_id,person));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.cleanup_account(person uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+ IF NOT EXISTS(SELECT FROM accounts_go.accounts WHERE id=person AND deleted_at IS NOT NULL) THEN
+  RAISE EXCEPTION 'expected disabled account';
+ END IF;
+ PERFORM FROM public.businesses WHERE id IN (SELECT business_id FROM public.business_members WHERE user_id=person) ORDER BY id FOR UPDATE;
+ DELETE FROM public.business_members WHERE user_id=person;
+ DELETE FROM public.users WHERE id=person;
+END $$;
+REVOKE ALL ON FUNCTION public.is_owner(uuid), public.last_owner(uuid,uuid),public.members(uuid,uuid),
+ public.change_membership(uuid,uuid,text), public.can_delete(uuid), public.cleanup_account(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.members(uuid,uuid),public.change_membership(uuid,uuid,text) TO casecount_app;
+GRANT EXECUTE ON FUNCTION public.can_delete(uuid),public.cleanup_account(uuid) TO casecount_accounts;

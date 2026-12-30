@@ -10,6 +10,8 @@ info:
 servers:
   - url: /
 tags:
+  - name: Membership
+    description: Business access
   - name: Authentication
     description: Browser sessions
   - name: Inventory
@@ -17,6 +19,129 @@ tags:
 security:
   - session: []
 paths:
+  /v1/businesses/{business_id}/leave:
+    post:
+      operationId: leaveBusiness
+      summary: Leave the business
+      description: Leave the business. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Leave the business
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/members/{user_id}:
+    delete:
+      operationId: removeMember
+      summary: Remove a member
+      description: Remove a member. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: user_id
+          required: true
+          description: Identifier of the user.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Remove a member
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      operationId: changeRole
+      summary: Set the role of a member
+      description: Set the role of a member. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: user_id
+          required: true
+          description: Identifier of the user.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChange"
+      responses:
+        "204":
+          description: Set the role of a member
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/members:
+    get:
+      operationId: listMembers
+      summary: List members as an owner
+      description: List members as an owner. Requires a current session and permission in this business.
+      tags: [Membership]
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: cursor
+          description: Last ID of the previous page.
+          schema: {type: string, maxLength: 36}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "200":
+          description: List members as an owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberPage"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /v1/me:
     get:
       operationId: currentUser
@@ -1087,6 +1212,31 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    MemberPage:
+      type: object
+      description: MemberPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Member"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    RoleChange:
+      type: object
+      description: RoleChange fields for business membership.
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: "#/components/schemas/Role"}
+    Member:
+      type: object
+      description: Member fields for business membership.
+      additionalProperties: false
+      required: [id, name, email, role]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        name: {type: string, example: Crew}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
     Role:
       type: string
       enum: [owner, office, warehouse, read_only]
@@ -1750,6 +1900,7 @@ components:
             - internal_error
             - conflict
             - reservation_conflict
+            - last_owner
             - stale_job
             - invalid_pick
           example: invalid_request

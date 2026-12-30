@@ -142,6 +142,15 @@ func TestRouter(t *testing.T) {
 	var me gen.Me
 	request("GET", "/v1/me", "", 200, "", &me)
 	products = "/v1/businesses/" + me.Businesses[0].Id.String() + "/products"
+	members := "/v1/businesses/" + me.Businesses[0].Id.String() + "/members"
+	var team gen.MemberPage
+	request("GET", members, "", 200, "", &team)
+	if len(team.Items) != 1 || team.Items[0].Id != me.Id {
+		t.Fatal("owner missing")
+	}
+	request("DELETE", members+"/"+me.Id.String(), "", 409, "last_owner", nil)
+	request("PATCH", members+"/"+me.Id.String(), `{"role":"office"}`, 409, "last_owner", nil)
+	request("POST", strings.TrimSuffix(members, "members")+"leave", "", 409, "last_owner", nil)
 	var foreign uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO businesses(name) VALUES('Other') RETURNING id").Scan(&foreign))
 	request("GET", "/v1/businesses/"+foreign.String()+"/products", "", 404, "not_found", nil)
@@ -577,6 +586,7 @@ func TestRouter(t *testing.T) {
 		_, e = cluster.Owner.Exec(t.Context(), "UPDATE business_members SET role=$1 WHERE user_id=$2", role, me.Id)
 		must(t, e)
 		request("GET", "/v1/me", "", 200, "", &me)
+		request("GET", members, "", 403, "forbidden", nil)
 		if string(me.Businesses[0].Role) != role {
 			t.Fatal("stale role")
 		}

@@ -152,6 +152,7 @@ const (
 	InvalidPick         ProblemCode = "invalid_pick"
 	InvalidQuantity     ProblemCode = "invalid_quantity"
 	InvalidRequest      ProblemCode = "invalid_request"
+	LastOwner           ProblemCode = "last_owner"
 	MethodNotAllowed    ProblemCode = "method_not_allowed"
 	NotFound            ProblemCode = "not_found"
 	ReservationConflict ProblemCode = "reservation_conflict"
@@ -180,6 +181,8 @@ func (e ProblemCode) Valid() bool {
 	case InvalidQuantity:
 		return true
 	case InvalidRequest:
+		return true
+	case LastOwner:
 		return true
 	case MethodNotAllowed:
 		return true
@@ -470,6 +473,31 @@ type Me struct {
 	Name string `json:"name"`
 }
 
+// Member Member fields for business membership.
+type Member struct {
+	// Email Example: crew@example.org
+	Email openapi_types.Email `json:"email"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Example: Crew
+	Name string `json:"name"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
+// MemberPage MemberPage fields for business membership.
+type MemberPage struct {
+	Items []Member `json:"items"`
+
+	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
+}
+
 // NewChange New Change fields for warehouse inventory.
 type NewChange struct {
 	// Delta Example: 1
@@ -666,6 +694,14 @@ type Review struct {
 // Example: owner
 type Role string
 
+// RoleChange RoleChange fields for business membership.
+type RoleChange struct {
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
 // SelectedUnit Selected Unit for equipment planning.
 type SelectedUnit struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -771,6 +807,12 @@ type PreviewJobParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListMembersParams defines parameters for ListMembers.
+type ListMembersParams struct {
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListProductsParams defines parameters for ListProducts.
 type ListProductsParams struct {
 	// Limit Maximum number of results per page.
@@ -822,6 +864,9 @@ type EditJobJSONRequestBody = Submission
 // PreviewJobJSONRequestBody defines body for PreviewJob for application/json ContentType.
 type PreviewJobJSONRequestBody = Plan
 
+// ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
+type ChangeRoleJSONRequestBody = RoleChange
+
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = NewProduct
 
@@ -857,6 +902,18 @@ type ServerInterface interface {
 	// PreviewJob Preview a packing list without saving
 	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
 	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
+	// LeaveBusiness Leave the business
+	// (POST /v1/businesses/{business_id}/leave)
+	LeaveBusiness(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// ListMembers List members as an owner
+	// (GET /v1/businesses/{business_id}/members)
+	ListMembers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListMembersParams)
+	// RemoveMember Remove a member
+	// (DELETE /v1/businesses/{business_id}/members/{user_id})
+	RemoveMember(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, userId openapi_types.UUID)
+	// ChangeRole Set the role of a member
+	// (PATCH /v1/businesses/{business_id}/members/{user_id})
+	ChangeRole(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, userId openapi_types.UUID)
 	// ListProducts Search equipment
 	// (GET /v1/businesses/{business_id}/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListProductsParams)
@@ -1139,6 +1196,144 @@ func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PreviewJob(w, r, businessId, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LeaveBusiness operation middleware
+func (siw *ServerInterfaceWrapper) LeaveBusiness(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LeaveBusiness(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMembers operation middleware
+func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMembersParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMembers(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveMember(w, r, businessId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeRole operation middleware
+func (siw *ServerInterfaceWrapper) ChangeRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeRole(w, r, businessId, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1775,6 +1970,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/leave", wrapper.LeaveBusiness)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.RemoveMember)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.ChangeRole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/me", wrapper.CurrentUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/products", wrapper.ListProducts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/products", wrapper.CreateProduct)

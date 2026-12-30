@@ -98,7 +98,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		_, pattern := mux.Handler(r)
 		if pattern == "" {
 			var methods []string
-			for _, method := range []string{"GET", "HEAD", "POST", "PATCH"} {
+			for _, method := range []string{"GET", "HEAD", "POST", "PATCH", "DELETE"} {
 				probe := r.Clone(ctx)
 				probe.Method = method
 				if _, match := mux.Handler(probe); match != "" {
@@ -140,6 +140,8 @@ func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError
 	var warning *warning
 	switch {
+	case errors.Is(e, errLastOwner):
+		problem(w, 409, "last_owner")
 	case errors.Is(e, errForbidden):
 		problem(w, 403, "forbidden")
 	case errors.Is(e, pgx.ErrNoRows):
@@ -179,11 +181,15 @@ const (
 	equipment
 	editJob
 	manage
+	leave
 )
 
 var errForbidden = errors.New("forbidden")
 
 func permits(action permission, role string) bool {
+	if action == leave {
+		return gen.Role(role).Valid()
+	}
 	switch role {
 	case "owner":
 		return action == view || action == equipment || action == editJob || action == manage

@@ -83,3 +83,9 @@ SELECT id,delta,reason,note,created_by,created_at FROM stock_changes WHERE busin
 
 -- name: UserName :one
 SELECT name FROM users WHERE id=$1;
+
+-- name: Members :many
+SELECT members(sqlc.arg(business)::uuid,sqlc.arg(after_id)::uuid)::jsonb;
+
+-- name: MembershipChange :one
+SELECT change_membership(sqlc.arg(business)::uuid,sqlc.arg(person)::uuid,sqlc.arg(new_role)::text)::text;

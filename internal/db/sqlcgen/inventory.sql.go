@@ -340,6 +340,52 @@ func (q *Queries) LockUnitProduct(ctx context.Context, arg LockUnitProductParams
 	return id, err
 }
 
+const members = `-- name: Members :many
+SELECT members($1::uuid,$2::uuid)::jsonb
+`
+
+type MembersParams struct {
+	Business uuid.UUID `json:"business"`
+	AfterID  uuid.UUID `json:"after_id"`
+}
+
+func (q *Queries) Members(ctx context.Context, arg MembersParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, members, arg.Business, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const membershipChange = `-- name: MembershipChange :one
+SELECT change_membership($1::uuid,$2::uuid,$3::text)::text
+`
+
+type MembershipChangeParams struct {
+	Business uuid.UUID `json:"business"`
+	Person   uuid.UUID `json:"person"`
+	NewRole  string    `json:"new_role"`
+}
+
+func (q *Queries) MembershipChange(ctx context.Context, arg MembershipChangeParams) (string, error) {
+	row := q.db.QueryRow(ctx, membershipChange, arg.Business, arg.Person, arg.NewRole)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const pending = `-- name: Pending :one
 SELECT pending($1::text)::boolean
 `
