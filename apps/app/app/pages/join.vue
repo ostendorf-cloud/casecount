@@ -1,16 +1,19 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 const { t } = useI18n()
-const { $api } = useNuxtApp()
+const { $api, $hasInvitation, $takeInvitation } = useNuxtApp()
 const route = useRoute()
 const path = useLocalePath()
 const confirm = route.query.confirm === '1'
-let proof = useNuxtApp().$takeInvitation()
-if (proof) {
+const pending = $hasInvitation()
+onBeforeRouteLeave((to) => {
+  if (!to.path.endsWith('/join')) $takeInvitation()
+})
+if (pending) {
   history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
   void useRouter().replace({ path: route.path, hash: '' })
 }
-const failed = ref(!proof && !confirm)
+const failed = ref(!pending && !confirm)
 const busy = ref(false)
 async function accept() {
   busy.value = true
@@ -19,8 +22,7 @@ async function accept() {
       unwrap(await $api.POST('/v1/invitation/accept', { body: { confirm: true } }))
       location.replace(path('/equipment'))
     } else {
-      const result = await $api.POST('/v1/invitation/start', { body: { proof } })
-      proof = ''
+      const result = await $api.POST('/v1/invitation/start', { body: { proof: $takeInvitation() } })
       location.assign(unwrap(result).url)
     }
   } catch {

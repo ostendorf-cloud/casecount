@@ -14,6 +14,6 @@ export default defineNuxtPlugin({
       proof = ''
       return value
     }
-    return { provide: { takeInvitation } }
+    return { provide: { takeInvitation, hasInvitation: () => Boolean(proof) } }
   },
 })

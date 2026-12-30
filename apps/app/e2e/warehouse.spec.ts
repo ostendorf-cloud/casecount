@@ -335,17 +335,23 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.request.post(base + '/fixture/' + id)
     try {
       await page.goto(link)
+      for (const language of locale === 'de-DE' ? ['English', 'Deutsch'] : ['Deutsch', 'English']) {
+        await expect(page.locator('main button')).toBeVisible()
+        await page.getByRole('link', { name: language, exact: true }).click()
+        await expect(page).toHaveURL(base + (language === 'Deutsch' ? '/de-DE' : '/en-US') + '/join')
+      }
       await expect(button('accept')).toBeVisible()
       expect(Boolean(new URL(page.url()).hash)).toBe(false)
       expect(
         await page.evaluate(
           (fragment) => ({
             history: JSON.stringify(history.state).includes(fragment.slice(1)),
-            links: Array.from(document.links).some((a) => a.hash === fragment),
+            links: Array.from(document.links).some((a) => a.href.includes(fragment.slice(1))),
+            stored: JSON.stringify([localStorage, sessionStorage]).includes(fragment.slice(1)),
           }),
           new URL(link).hash,
         ),
-      ).toEqual({ history: false, links: false })
+      ).toEqual({ history: false, links: false, stored: false })
       await capture(page, locale, 'join')
       await button('accept').click()
       await expect(page.getByRole('heading', { name: labels.equipment, exact: true })).toBeVisible()
