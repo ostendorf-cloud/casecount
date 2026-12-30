@@ -505,9 +505,7 @@ func membership(t *testing.T, scenario string) {
 	if scenario == "lifecycle" {
 		for pass := range 2 {
 			if pass == 1 {
-				for range 4 {
-					must(t, db.Migrate(t.Context(), c.Owner, "Demo", "crew@example.org", true))
-				}
+				c.RollbackTo(t, 20261229163000)
 				must(t, db.Migrate(t.Context(), c.Owner, "Demo", "crew@example.org", false))
 			}
 			check("SELECT count(*)=1 AND bool_and(created_by IS NULL) FROM movements")

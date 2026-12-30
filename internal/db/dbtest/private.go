@@ -69,3 +69,23 @@ func New(t *testing.T) Cluster {
 	}
 	return c
 }
+
+func (c Cluster) RollbackTo(t *testing.T, target int64) {
+	t.Helper()
+	ctx := t.Context()
+	for {
+		var version int64
+		if err := c.Owner.QueryRow(ctx, "SELECT max(version_id) FROM goose_db_version WHERE is_applied").Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if version == target {
+			return
+		}
+		if version < target {
+			t.Fatalf("rolled back to %d, wanted %d", version, target)
+		}
+		if err := db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

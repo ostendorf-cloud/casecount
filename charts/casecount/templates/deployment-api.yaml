@@ -94,6 +94,13 @@ spec:
                 secretKeyRef:
                   name: {{ $values.oidcClientSecretName | quote }}
                   key: {{ $values.oidcClientSecretKey | quote }}
+            {{- if $values.solobillSecretName }}
+            - name: CASECOUNT_SOLOBILL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $values.solobillSecretName | quote }}
+                  key: {{ $values.solobillSecretKey | quote }}
+            {{- end }}
           startupProbe:
             httpGet:
               path: /healthz

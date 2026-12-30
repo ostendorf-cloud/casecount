@@ -88,6 +88,8 @@ Kubernetes: `>=1.30.0-0`
 | api.servicePort | int | `8080` | Port of the Service of the API. |
 | api.shutdownDrainSeconds | int | `5` | Seconds the server waits between failing `/readyz` and closing the listener (`CASECOUNT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 30 seconds to stop. |
 | api.shutdownTimeoutSeconds | int | `15` | Time for active requests to finish after draining, in seconds. |
+| api.solobillSecretKey | string | `"connections"` | Key holding the JSON array of connections. |
+| api.solobillSecretName | string | `""` | Optional existing Secret for the API's Solobill business connections. |
 | api.tolerations | list | `[]` | Tolerations of the pod. |
 | api.topologySpreadConstraints | list | `[]` | Topology spread constraints of the pod. |
 | api.trustedProxyHeader | string | `""` | Header in which a trusted proxy sends the address of the client, for example `X-Forwarded-For` (`CASECOUNT_TRUSTED_PROXY_HEADER`). Empty uses the address of the connection. |

@@ -93,39 +93,68 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	for range 2 {
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
-	}
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
-	_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
+	{
+		c.RollbackTo(t, 20261230010146)
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+		_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
  INSERT INTO movement_units(business_id,movement_id,unit_id,job_id,destination,outcome,revision)
  SELECT $1,m.id,p.unit_id,$3,'out','none',1 FROM m,packing_picks p`, b, user, job)
-	must(e)
-	snapshot := func() string {
-		var result string
-		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
-		return result
-	}
-	for _, actor := range []*uuid.UUID{nil, &b} {
-		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
-			if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
+		must(e)
+		snapshot := func() string {
+			var result string
+			must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
+			return result
+		}
+		for _, actor := range []*uuid.UUID{nil, &b} {
+			e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
+				if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
+					return e
+				}
+				_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
 				return e
+			})
+			var pg *pgconn.PgError
+			if !errors.As(e, &pg) || pg.Code != "42501" {
+				t.Fatalf("expected movement author policy refusal, got %v", e)
 			}
-			_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
-			return e
-		})
-		var pg *pgconn.PgError
-		if !errors.As(e, &pg) || pg.Code != "42501" {
-			t.Fatalf("expected movement author policy refusal, got %v", e)
+		}
+		before := snapshot()
+		c.RollbackTo(t, 20261229163000)
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+		if snapshot() != before {
+			t.Fatal("movement rollback changed data or constraints")
 		}
 	}
-	before := snapshot()
-	for range 4 {
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	if e = run(func(tx *q.Queries) error {
+		_, err := tx.NewCustomer(ctx, q.NewCustomerParams{BusinessID: b, Name: "Demo"})
+		return err
+	}); e == nil {
+		t.Fatal("warehouse role created a customer")
 	}
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
-	if snapshot() != before {
-		t.Fatal("movement rollback changed data or constraints")
+	_, e = c.Owner.Exec(ctx, "UPDATE business_members SET role='office' WHERE business_id=$1 AND user_id=$2", b, user)
+	must(e)
+	must(run(func(tx *q.Queries) error {
+		customer, e := tx.NewCustomer(ctx, q.NewCustomerParams{BusinessID: b, Name: "Demo"})
+		if e != nil {
+			return e
+		}
+		if _, e = tx.SetQuote(ctx, q.SetQuoteParams{BusinessID: b, ID: job, LocalCustomerID: &customer.ID, ChargeableDays: new(int32(2))}); e != nil {
+			return e
+		}
+		if _, e = tx.SetDiscount(ctx, q.SetDiscountParams{BusinessID: b, JobID: job, ProductID: u, DiscountAmountCents: new(int64(10)), DiscountReason: new("Group")}); e != nil {
+			return e
+		}
+		if e = tx.EditProduct(ctx, q.EditProductParams{BusinessID: b, ID: u, Rentable: new(true), DayRateCents: new(int64(100))}); e != nil {
+			return e
+		}
+		_, e = tx.ReserveQuote(ctx, q.ReserveQuoteParams{BusinessID: b, JobID: job, Destination: "https://example.com", RemoteBusiness: b, RequestKey: uuid.Must(uuid.NewV7()), Snapshot: []byte("{}")})
+		return e
+	}))
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	var isolated bool
+	must(c.Owner.QueryRow(ctx, `SELECT to_regclass('public.quote_handovers') IS NULL AND NOT has_schema_privilege('casecount_app','quotes_saved','USAGE') AND NOT has_schema_privilege('casecount_accounts','quotes_saved','USAGE')`).Scan(&isolated))
+	if !isolated {
+		t.Fatal("rollback exposed quotes")
 	}
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
 	must(run(func(tx *q.Queries) error {
@@ -133,14 +162,21 @@ func TestWarehouse(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		if len(lines) != 1 || !lines[0].Packed || len(lines[0].Picks) != 1 {
+		j, e := tx.QuoteJob(ctx, q.QuoteJobParams{BusinessID: b, ID: job})
+		if e != nil || j.LocalCustomerID == nil || j.ChargeableDays == nil || *j.ChargeableDays != 2 {
+			t.Fatal("lost quote settings", e)
+		}
+		if _, e = tx.Attempt(ctx, q.AttemptParams{BusinessID: b, JobID: job}); e != nil {
+			return e
+		}
+		if len(lines) != 1 || lines[0].DiscountReason == nil || *lines[0].DiscountReason != "Group" || !lines[0].Packed || len(lines[0].Picks) != 1 {
 			t.Fatal("lost packing list")
 		}
 		rows, e := tx.Products(ctx, q.ProductsParams{BusinessID: b, PageSize: 10})
 		if e != nil {
 			return e
 		}
-		if len(rows) != 2 || rows[0].Owned != 3 || rows[0].Usable != 2 || rows[1].Owned != 1 || rows[1].Usable != 1 {
+		if len(rows) != 2 || !rows[0].Rentable || rows[0].Owned != 3 || rows[0].Usable != 2 || rows[1].Owned != 1 || rows[1].Usable != 1 {
 			t.Fatalf("stock %+v", rows)
 		}
 		for _, id := range []uuid.UUID{u, p} {

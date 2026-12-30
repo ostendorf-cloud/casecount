@@ -3,7 +3,9 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
+	"github.com/google/uuid"
 	"log/slog"
 	"net"
 	"net/mail"
@@ -18,7 +20,32 @@ type Secret string
 
 func (Secret) String() string { return "[redacted]" }
 
+type Connection struct {
+	Local      uuid.UUID `json:"local"`
+	Server     string    `json:"server"`
+	Business   uuid.UUID `json:"business"`
+	Credential Secret    `json:"credential"`
+}
+
+func connections(raw Secret) (map[uuid.UUID]Connection, error) {
+	var entries []Connection
+	invalid := errors.New("invalid Solobill settings")
+	if json.Unmarshal([]byte(raw), &entries) != nil || len(entries) == 0 {
+		return nil, invalid
+	}
+	out := map[uuid.UUID]Connection{}
+	for _, c := range entries {
+		u, e := url.Parse(c.Server)
+		if e != nil || !valid(u) || u.Path != "" || c.Server != u.Scheme+"://"+u.Host || c.Local == uuid.Nil || c.Business == uuid.Nil || out[c.Local].Server != "" || c.Credential == "" || strings.IndexFunc(string(c.Credential), func(r rune) bool { return r <= 32 || r >= 127 }) >= 0 {
+			return nil, invalid
+		}
+		out[c.Local] = c
+	}
+	return out, nil
+}
+
 type Config struct {
+	Solobill                                                                 map[uuid.UUID]Connection
 	Public, Issuer, Provider, Client, Listen, Metrics, ProxyHeader, Business string
 	Database, AccountDB, MigrationDB, ClientSecret                           Secret
 	OwnerEmail                                                               string
@@ -130,5 +157,12 @@ func Load(migrate bool) (Config, error) {
 	if e != nil || c.Drain < 0 {
 		return c, errors.New("invalid drain delay")
 	}
-	return c, nil
+	if os.Getenv("CASECOUNT_SOLOBILL") != "" || os.Getenv("CASECOUNT_SOLOBILL_FILE") != "" {
+		raw, err := ReadSecret("SOLOBILL")
+		if err != nil {
+			return c, err
+		}
+		c.Solobill, e = connections(raw)
+	}
+	return c, e
 }

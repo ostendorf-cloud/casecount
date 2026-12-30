@@ -1586,6 +1586,170 @@ paths:
         content:
           application/json:
             schema: {"$ref": "#/components/schemas/Move"}
+
+  /v1/businesses/{business_id}/customers:
+    get:
+      operationId: listCustomers
+      summary: List eligible customers
+      description: List eligible customers for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: query, name: cursor, description: Customer list filter or pagination., schema: { type: string, example: Concert } }
+        - { in: query, name: limit, description: Customer list filter or pagination., schema: { type: integer, format: int32, example: 2 } }
+        - { in: query, name: search, description: Customer list filter or pagination., schema: { type: string, example: Concert } }
+      responses:
+        '200':
+          description: List eligible customers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerPage' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    post:
+      operationId: createCustomer
+      summary: Create a local customer
+      description: Create a local customer for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      requestBody:
+        required: true
+        description: Create a local customer.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerInput' }
+      responses:
+        '200':
+          description: Create a local customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /v1/businesses/{business_id}/customers/{customer_id}:
+    patch:
+      operationId: editCustomer
+      summary: Replace local contact details
+      description: Replace local contact details for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: path, name: customer_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      requestBody:
+        required: true
+        description: Replace local contact details.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerInput' }
+      responses:
+        '200':
+          description: Replace local contact details.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /v1/businesses/{business_id}/jobs/{job_id}/quote:
+    get:
+      operationId: getQuote
+      summary: Preview a saved job and its handover status
+      description: Preview a saved job and its handover status for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: path, name: job_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      responses:
+        '200':
+          description: Preview a saved job and its handover status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    post:
+      operationId: prepareQuote
+      summary: Save quote settings without changing reservations
+      description: Save quote settings without changing reservations for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: path, name: job_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      requestBody:
+        required: true
+        description: Save quote settings without changing reservations.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuoteSettings' }
+      responses:
+        '200':
+          description: Save quote settings without changing reservations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /v1/businesses/{business_id}/jobs/{job_id}/quote/send:
+    post:
+      operationId: sendQuote
+      summary: Send a confirmed job once for review
+      description: Send a confirmed job once for review for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: path, name: job_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      requestBody:
+        required: true
+        description: Send a confirmed job once for review.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendQuote' }
+      responses:
+        '200':
+          description: Send a confirmed job once for review.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handover' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /v1/businesses/{business_id}/jobs/{job_id}/quote/retry:
+    post:
+      operationId: retryQuote
+      summary: Replay the stored request at its original destination
+      description: Replay the stored request at its original destination for this business. A stale review requires reloading the job.
+      tags: [Inventory]
+      parameters:
+        - { in: path, name: business_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+        - { in: path, name: job_id, required: true, description: Business or resource identifier., schema: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 } }
+      responses:
+        '200':
+          description: Replay the stored request at its original destination.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handover' }
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 components:
   securitySchemes:
     session:
@@ -1601,6 +1765,110 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    CustomerInput:
+      type: object
+      description: Local contact details.
+      required: [name]
+      properties:
+        name: { type: string, example: Concert }
+        address: { type: string, maxLength: 1000, example: Main Street }
+        email: { type: string, maxLength: 254, example: crew@example.com }
+    Customer:
+      type: object
+      description: An active customer.
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        name: { type: string, example: Concert }
+        address: { type: string, maxLength: 1000, example: Main Street }
+        email: { type: string, maxLength: 254, example: crew@example.com }
+    CustomerPage:
+      type: object
+      description: Remote pages identify the source to bind on selection.
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Customer' } }
+        next_cursor: { type: string, example: Concert }
+        server: { type: string, format: uri, example: https://billing.example.com }
+        business_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+    Discount:
+      type: object
+      description: Exactly one positive amount or percentage with a reason.
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000, example: Group rate }
+        percent_permyriad: { type: integer, format: int32, minimum: 1, maximum: 10000, example: 1000 }
+        amount_cents: { type: integer, format: int64, minimum: 1, maximum: 10000000000, example: 500 }
+    LineDiscount:
+      type: object
+      description: Discount for one packed product.
+      required: [product_id, discount]
+      properties:
+        product_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        discount: { $ref: '#/components/schemas/Discount' }
+    QuoteSettings:
+      type: object
+      description: Replace all quote settings at this job version. Omit days for inclusive dates.
+      required: [version, discounts]
+      properties:
+        version: { type: string, example: '2026-12-30T00:00:00Z' }
+        chargeable_days: { type: integer, format: int32, minimum: 1, example: 2 }
+        customer_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        server: { type: string, format: uri, example: https://billing.example.com }
+        business_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        discount: { $ref: '#/components/schemas/Discount' }
+        discounts: { type: array, items: { $ref: '#/components/schemas/LineDiscount' } }
+    Rental:
+      type: object
+      description: Net after line discount.
+      required: [product_id, name, quantity, day_rate_cents]
+      properties:
+        product_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        name: { type: string, example: Concert }
+        quantity: { type: integer, format: int32, example: 2 }
+        day_rate_cents: { type: integer, format: int64, example: 950 }
+        net_cents: { type: string, pattern: '^[0-9]+$', example: '1900' }
+        discount: { $ref: '#/components/schemas/Discount' }
+    Handover:
+      type: object
+      description: Saved attempt, independent of subsequent packing changes.
+      required: [state, retry, saved_net_cents, changed]
+      properties:
+        state: { type: string, enum: [pending, uncertain, rejected, succeeded], example: pending }
+        retry: { type: boolean, example: false }
+        review_url: { type: string, format: uri, example: https://billing.example.com/de-DE/businesses/019b72cd-bdce-7541-8069-78490982a211/quotes/019b72cd-bdce-7541-8069-78490982a212 }
+        saved_net_cents: { type: string, pattern: '^[0-9]+$', example: '1900' }
+        changed: { type: boolean, example: false }
+        detail: { type: string, example: quote_gone }
+    Quote:
+      type: object
+      description: Missing net means the job cannot yet be sent.
+      required: [settings, subject, days, lines]
+      properties:
+        settings: { $ref: '#/components/schemas/QuoteSettings' }
+        subject: { type: string, example: Concert }
+        days: { type: integer, format: int32, example: 2 }
+        lines: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+        net_cents: { type: string, pattern: '^[0-9]+$', example: '1900' }
+        customer: { $ref: '#/components/schemas/Customer' }
+        handover: { $ref: '#/components/schemas/Handover' }
+    VatOverride:
+      type: object
+      description: Override for a single rental.
+      required: [product_id, vat_rate_permyriad]
+      properties:
+        product_id: { type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211 }
+        vat_rate_permyriad: { type: integer, format: int32, enum: [0, 700, 1900], example: 1900 }
+    SendQuote:
+      type: object
+      description: Submit the reviewed prices and job version. Domestic is the default.
+      required: [review, vat_rate_permyriad, overrides]
+      properties:
+        review: { $ref: '#/components/schemas/Quote' }
+        vat_rate_permyriad: { type: integer, format: int32, enum: [0, 700, 1900], example: 1900 }
+        overrides: { type: array, items: { $ref: '#/components/schemas/VatOverride' } }
+        tax_case: { type: string, description: One of domestic or reverse_charge or eu_service or third_country_service or exempt., example: domestic }
+        tax_exemption_reason: { type: string, maxLength: 1000, example: Exempt service }
     Confirmation:
       type: object
       description: Confirmation fields for business membership.
@@ -1834,6 +2102,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rentable: { type: boolean, example: false }
+        day_rate_cents: { type: integer, format: int64, minimum: 0, maximum: 10000000000, example: 950 }
         name:
           type: string
           maxLength: 120
@@ -1865,6 +2135,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rentable: { type: boolean, example: false }
+        day_rate_cents: { type: integer, format: int64, minimum: 0, maximum: 10000000000, example: 950 }
         name:
           type: string
           maxLength: 120
@@ -1893,6 +2165,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        rentable: { type: boolean, example: false }
+        day_rate_cents: { type: integer, nullable: true, format: int64, minimum: 0, maximum: 10000000000, example: 950 }
         id:
           type: string
           format: uuid
@@ -2449,6 +2723,10 @@ components:
             - reused_id
             - outstanding
             - invalid_move
+
+            - source_unavailable
+            - invalid_quote
+            - retry_unavailable
             - invalid_pick
           example: invalid_request
         detail:

@@ -4,6 +4,12 @@ values: [../ci/minimal-values.yaml]
 chart:
   appVersion: 1.2.3
 tests:
+  - it: reads optional connections from an existing Secret
+    template: templates/deployment-api.yaml
+    set:
+      api.solobillSecretName: quote-access
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[12].valueFrom.secretKeyRef', value: {name: quote-access, key: connections}}
   - it: keeps serving credentials in the API
     template: templates/deployment-api.yaml
     asserts:

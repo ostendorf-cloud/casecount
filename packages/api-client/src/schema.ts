@@ -664,10 +664,300 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List eligible customers
+         * @description List eligible customers for this business. A stale review requires reloading the job.
+         */
+        get: operations["listCustomers"];
+        put?: never;
+        /**
+         * Create a local customer
+         * @description Create a local customer for this business. A stale review requires reloading the job.
+         */
+        post: operations["createCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/customers/{customer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Replace local contact details
+         * @description Replace local contact details for this business. A stale review requires reloading the job.
+         */
+        patch: operations["editCustomer"];
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview a saved job and its handover status
+         * @description Preview a saved job and its handover status for this business. A stale review requires reloading the job.
+         */
+        get: operations["getQuote"];
+        put?: never;
+        /**
+         * Save quote settings without changing reservations
+         * @description Save quote settings without changing reservations for this business. A stale review requires reloading the job.
+         */
+        post: operations["prepareQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}/quote/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a confirmed job once for review
+         * @description Send a confirmed job once for review for this business. A stale review requires reloading the job.
+         */
+        post: operations["sendQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}/quote/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay the stored request at its original destination
+         * @description Replay the stored request at its original destination for this business. A stale review requires reloading the job.
+         */
+        post: operations["retryQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Local contact details. */
+        CustomerInput: {
+            /** @example Concert */
+            name: string;
+            /** @example Main Street */
+            address?: string;
+            /** @example crew@example.com */
+            email?: string;
+        };
+        /** @description An active customer. */
+        Customer: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example Concert */
+            name: string;
+            /** @example Main Street */
+            address?: string;
+            /** @example crew@example.com */
+            email?: string;
+        };
+        /** @description Remote pages identify the source to bind on selection. */
+        CustomerPage: {
+            items: components["schemas"]["Customer"][];
+            /** @example Concert */
+            next_cursor: string;
+            /**
+             * Format: uri
+             * @example https://billing.example.com
+             */
+            server?: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            business_id?: string;
+        };
+        /** @description Exactly one positive amount or percentage with a reason. */
+        Discount: {
+            /** @example Group rate */
+            reason: string;
+            /**
+             * Format: int32
+             * @example 1000
+             */
+            percent_permyriad?: number;
+            /**
+             * Format: int64
+             * @example 500
+             */
+            amount_cents?: number;
+        };
+        /** @description Discount for one packed product. */
+        LineDiscount: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            discount: components["schemas"]["Discount"];
+        };
+        /** @description Replace all quote settings at this job version. Omit days for inclusive dates. */
+        QuoteSettings: {
+            /** @example 2026-12-30T00:00:00Z */
+            version: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            chargeable_days?: number;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            customer_id?: string;
+            /**
+             * Format: uri
+             * @example https://billing.example.com
+             */
+            server?: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            business_id?: string;
+            discount?: components["schemas"]["Discount"];
+            discounts: components["schemas"]["LineDiscount"][];
+        };
+        /** @description Net after line discount. */
+        Rental: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            /** @example Concert */
+            name: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 950
+             */
+            day_rate_cents: number;
+            /** @example 1900 */
+            net_cents?: string;
+            discount?: components["schemas"]["Discount"];
+        };
+        /** @description Saved attempt, independent of subsequent packing changes. */
+        Handover: {
+            /**
+             * @example pending
+             * @enum {string}
+             */
+            state: "pending" | "uncertain" | "rejected" | "succeeded";
+            /** @example false */
+            retry: boolean;
+            /**
+             * Format: uri
+             * @example https://billing.example.com/de-DE/businesses/019b72cd-bdce-7541-8069-78490982a211/quotes/019b72cd-bdce-7541-8069-78490982a212
+             */
+            review_url?: string;
+            /** @example 1900 */
+            saved_net_cents: string;
+            /** @example false */
+            changed: boolean;
+            /** @example quote_gone */
+            detail?: string;
+        };
+        /** @description Missing net means the job cannot yet be sent. */
+        Quote: {
+            settings: components["schemas"]["QuoteSettings"];
+            /** @example Concert */
+            subject: string;
+            /**
+             * Format: int32
+             * @example 2
+             */
+            days: number;
+            lines: components["schemas"]["Rental"][];
+            /** @example 1900 */
+            net_cents?: string;
+            customer?: components["schemas"]["Customer"];
+            handover?: components["schemas"]["Handover"];
+        };
+        /** @description Override for a single rental. */
+        VatOverride: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            /**
+             * Format: int32
+             * @example 1900
+             * @enum {integer}
+             */
+            vat_rate_permyriad: 0 | 700 | 1900;
+        };
+        /** @description Submit the reviewed prices and job version. Domestic is the default. */
+        SendQuote: {
+            review: components["schemas"]["Quote"];
+            /**
+             * Format: int32
+             * @example 1900
+             * @enum {integer}
+             */
+            vat_rate_permyriad: 0 | 700 | 1900;
+            overrides: components["schemas"]["VatOverride"][];
+            /**
+             * @description One of domestic or reverse_charge or eu_service or third_country_service or exempt.
+             * @example domestic
+             */
+            tax_case?: string;
+            /** @example Exempt service */
+            tax_exemption_reason?: string;
+        };
         /** @description Confirmation fields for business membership. */
         Confirmation: {
             /**
@@ -1002,6 +1292,13 @@ export interface components {
         };
         /** @description New Product fields for warehouse inventory. */
         NewProduct: {
+            /** @example false */
+            rentable?: boolean;
+            /**
+             * Format: int64
+             * @example 950
+             */
+            day_rate_cents?: number;
             /** @example Mixer */
             name: string;
             /** @example Demo */
@@ -1018,6 +1315,13 @@ export interface components {
         };
         /** @description Product Edit fields for warehouse inventory. */
         ProductEdit: {
+            /** @example false */
+            rentable?: boolean;
+            /**
+             * Format: int64
+             * @example 950
+             */
+            day_rate_cents?: number;
             /** @example Mixer */
             name?: string;
             /** @example Demo */
@@ -1034,6 +1338,13 @@ export interface components {
         };
         /** @description Product fields for warehouse inventory. */
         Product: {
+            /** @example false */
+            rentable?: boolean;
+            /**
+             * Format: int64
+             * @example 950
+             */
+            day_rate_cents?: number | null;
             /**
              * Format: uuid
              * @example 019b72cd-bdce-7541-8069-78490982a211
@@ -1354,7 +1665,7 @@ export interface components {
              * @example invalid_request
              * @enum {string}
              */
-            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "last_owner" | "stale_job" | "stale_move" | "reused_id" | "outstanding" | "invalid_move" | "invalid_pick";
+            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "last_owner" | "stale_job" | "stale_move" | "reused_id" | "outstanding" | "invalid_move" | "source_unavailable" | "invalid_quote" | "retry_unavailable" | "invalid_pick";
             /** @example Invalid request */
             detail: string;
             /**
@@ -3319,6 +3630,267 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCustomers: {
+        parameters: {
+            query?: {
+                /** @description Customer list filter or pagination. */
+                cursor?: string;
+                /** @description Customer list filter or pagination. */
+                limit?: number;
+                /** @description Customer list filter or pagination. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List eligible customers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Create a local customer. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerInput"];
+            };
+        };
+        responses: {
+            /** @description Create a local customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    editCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+                /** @description Business or resource identifier. */
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Replace local contact details. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerInput"];
+            };
+        };
+        responses: {
+            /** @description Replace local contact details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+                /** @description Business or resource identifier. */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preview a saved job and its handover status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    prepareQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+                /** @description Business or resource identifier. */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Save quote settings without changing reservations. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteSettings"];
+            };
+        };
+        responses: {
+            /** @description Save quote settings without changing reservations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+                /** @description Business or resource identifier. */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Send a confirmed job once for review. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendQuote"];
+            };
+        };
+        responses: {
+            /** @description Send a confirmed job once for review. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Handover"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    retryQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Business or resource identifier. */
+                business_id: string;
+                /** @description Business or resource identifier. */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Replay the stored request at its original destination. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Handover"];
                 };
             };
             /** @description Request refused */

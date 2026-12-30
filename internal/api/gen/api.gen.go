@@ -72,6 +72,30 @@ func (e ExceptionOutcome) Valid() bool {
 	}
 }
 
+// Defines values for HandoverState.
+const (
+	Pending   HandoverState = "pending"
+	Rejected  HandoverState = "rejected"
+	Succeeded HandoverState = "succeeded"
+	Uncertain HandoverState = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the HandoverState enum.
+func (e HandoverState) Valid() bool {
+	switch e {
+	case Pending:
+		return true
+	case Rejected:
+		return true
+	case Succeeded:
+		return true
+	case Uncertain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IssueKind.
 const (
 	IssueKindDefective IssueKind = "defective"
@@ -239,13 +263,16 @@ const (
 	InvalidMove         ProblemCode = "invalid_move"
 	InvalidPick         ProblemCode = "invalid_pick"
 	InvalidQuantity     ProblemCode = "invalid_quantity"
+	InvalidQuote        ProblemCode = "invalid_quote"
 	InvalidRequest      ProblemCode = "invalid_request"
 	LastOwner           ProblemCode = "last_owner"
 	MethodNotAllowed    ProblemCode = "method_not_allowed"
 	NotFound            ProblemCode = "not_found"
 	Outstanding         ProblemCode = "outstanding"
 	ReservationConflict ProblemCode = "reservation_conflict"
+	RetryUnavailable    ProblemCode = "retry_unavailable"
 	ReusedId            ProblemCode = "reused_id"
+	SourceUnavailable   ProblemCode = "source_unavailable"
 	StaleJob            ProblemCode = "stale_job"
 	StaleMove           ProblemCode = "stale_move"
 	Unauthorized        ProblemCode = "unauthorized"
@@ -273,6 +300,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case InvalidQuantity:
 		return true
+	case InvalidQuote:
+		return true
 	case InvalidRequest:
 		return true
 	case LastOwner:
@@ -285,7 +314,11 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ReservationConflict:
 		return true
+	case RetryUnavailable:
+		return true
 	case ReusedId:
+		return true
+	case SourceUnavailable:
 		return true
 	case StaleJob:
 		return true
@@ -360,6 +393,27 @@ func (e Role) Valid() bool {
 	}
 }
 
+// Defines values for SendQuoteVatRatePermyriad.
+const (
+	SendQuoteVatRatePermyriadN0    SendQuoteVatRatePermyriad = 0
+	SendQuoteVatRatePermyriadN1900 SendQuoteVatRatePermyriad = 1900
+	SendQuoteVatRatePermyriadN700  SendQuoteVatRatePermyriad = 700
+)
+
+// Valid indicates whether the value is a known member of the SendQuoteVatRatePermyriad enum.
+func (e SendQuoteVatRatePermyriad) Valid() bool {
+	switch e {
+	case SendQuoteVatRatePermyriadN0:
+		return true
+	case SendQuoteVatRatePermyriadN1900:
+		return true
+	case SendQuoteVatRatePermyriadN700:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnitState.
 const (
 	UnitStateDefective UnitState = "defective"
@@ -396,6 +450,27 @@ func (e UnitEditState) Valid() bool {
 	case UnitEditStateReady:
 		return true
 	case UnitEditStateRetired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VatOverrideVatRatePermyriad.
+const (
+	VatOverrideVatRatePermyriadN0    VatOverrideVatRatePermyriad = 0
+	VatOverrideVatRatePermyriadN1900 VatOverrideVatRatePermyriad = 1900
+	VatOverrideVatRatePermyriadN700  VatOverrideVatRatePermyriad = 700
+)
+
+// Valid indicates whether the value is a known member of the VatOverrideVatRatePermyriad enum.
+func (e VatOverrideVatRatePermyriad) Valid() bool {
+	switch e {
+	case VatOverrideVatRatePermyriadN0:
+		return true
+	case VatOverrideVatRatePermyriadN1900:
+		return true
+	case VatOverrideVatRatePermyriadN700:
 		return true
 	default:
 		return false
@@ -512,6 +587,58 @@ type ContainerPage struct {
 	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
 }
 
+// Customer An active customer.
+type Customer struct {
+	// Address Example: Main Street
+	Address *string `json:"address,omitempty"`
+
+	// Email Example: crew@example.com
+	Email *string `json:"email,omitempty"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+}
+
+// CustomerInput Local contact details.
+type CustomerInput struct {
+	// Address Example: Main Street
+	Address *string `json:"address,omitempty"`
+
+	// Email Example: crew@example.com
+	Email *string `json:"email,omitempty"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+}
+
+// CustomerPage Remote pages identify the source to bind on selection.
+type CustomerPage struct {
+	// BusinessId Example: 019b72cd-bdce-7541-8069-78490982a211
+	BusinessId *openapi_types.UUID `json:"business_id,omitempty"`
+	Items      []Customer          `json:"items"`
+
+	// NextCursor Example: Concert
+	NextCursor string `json:"next_cursor"`
+
+	// Server Example: https://billing.example.com
+	Server *string `json:"server,omitempty"`
+}
+
+// Discount Exactly one positive amount or percentage with a reason.
+type Discount struct {
+	// AmountCents Example: 500
+	AmountCents *int64 `json:"amount_cents,omitempty"`
+
+	// PercentPermyriad Example: 1000
+	PercentPermyriad *int32 `json:"percent_permyriad,omitempty"`
+
+	// Reason Example: Group rate
+	Reason string `json:"reason"`
+}
+
 // Event defines model for Event.
 type Event struct {
 	// Action Example: place
@@ -575,6 +702,30 @@ type Expectation struct {
 type Figures struct {
 	Items []Availability `json:"items"`
 }
+
+// Handover Saved attempt, independent of subsequent packing changes.
+type Handover struct {
+	// Changed Example: false
+	Changed bool `json:"changed"`
+
+	// Detail Example: quote_gone
+	Detail *string `json:"detail,omitempty"`
+
+	// Retry Example: false
+	Retry bool `json:"retry"`
+
+	// ReviewUrl Example: https://billing.example.com/de-DE/businesses/019b72cd-bdce-7541-8069-78490982a211/quotes/019b72cd-bdce-7541-8069-78490982a212
+	ReviewUrl *string `json:"review_url,omitempty"`
+
+	// SavedNetCents Example: 1900
+	SavedNetCents string `json:"saved_net_cents"`
+
+	// State Example: pending
+	State HandoverState `json:"state"`
+}
+
+// HandoverState Example: pending
+type HandoverState string
 
 // Invitation Invitation fields for business membership.
 type Invitation struct {
@@ -671,6 +822,15 @@ type JobSummary struct {
 
 // JobSummaryState Example: draft
 type JobSummaryState string
+
+// LineDiscount Discount for one packed product.
+type LineDiscount struct {
+	// Discount Exactly one positive amount or percentage with a reason.
+	Discount Discount `json:"discount"`
+
+	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
+	ProductId openapi_types.UUID `json:"product_id"`
+}
 
 // Link Link fields for business membership.
 type Link struct {
@@ -798,6 +958,9 @@ type NewProduct struct {
 	// Category Example: Audio
 	Category *string `json:"category,omitempty"`
 
+	// DayRateCents Example: 950
+	DayRateCents *int64 `json:"day_rate_cents,omitempty"`
+
 	// Description Example: Digital mixer
 	Description *string `json:"description,omitempty"`
 
@@ -806,6 +969,9 @@ type NewProduct struct {
 
 	// Name Example: Mixer
 	Name string `json:"name"`
+
+	// Rentable Example: false
+	Rentable *bool `json:"rentable,omitempty"`
 
 	// Tracking Example: unit
 	Tracking NewProductTracking `json:"tracking"`
@@ -947,6 +1113,9 @@ type Product struct {
 	// Category Example: Audio
 	Category string `json:"category"`
 
+	// DayRateCents Example: 950
+	DayRateCents *int64 `json:"day_rate_cents"`
+
 	// Description Example: Digital mixer
 	Description string `json:"description"`
 
@@ -961,6 +1130,9 @@ type Product struct {
 
 	// Owned Example: 1
 	Owned int64 `json:"owned"`
+
+	// Rentable Example: false
+	Rentable *bool `json:"rentable,omitempty"`
 
 	// Tracking Example: unit
 	Tracking ProductTracking `json:"tracking"`
@@ -977,6 +1149,9 @@ type ProductEdit struct {
 	// Category Example: Audio
 	Category *string `json:"category,omitempty"`
 
+	// DayRateCents Example: 950
+	DayRateCents *int64 `json:"day_rate_cents,omitempty"`
+
 	// Description Example: Digital mixer
 	Description *string `json:"description,omitempty"`
 
@@ -985,6 +1160,9 @@ type ProductEdit struct {
 
 	// Name Example: Mixer
 	Name *string `json:"name,omitempty"`
+
+	// Rentable Example: false
+	Rentable *bool `json:"rentable,omitempty"`
 
 	// Tracking Example: unit
 	Tracking *ProductEditTracking `json:"tracking,omitempty"`
@@ -1002,10 +1180,75 @@ type ProductPage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// Quote Missing net means the job cannot yet be sent.
+type Quote struct {
+	// Customer An active customer.
+	Customer *Customer `json:"customer,omitempty"`
+
+	// Days Example: 2
+	Days int32 `json:"days"`
+
+	// Handover Saved attempt, independent of subsequent packing changes.
+	Handover *Handover `json:"handover,omitempty"`
+	Lines    []Rental  `json:"lines"`
+
+	// NetCents Example: 1900
+	NetCents *string `json:"net_cents,omitempty"`
+
+	// Settings Replace all quote settings at this job version. Omit days for inclusive dates.
+	Settings QuoteSettings `json:"settings"`
+
+	// Subject Example: Concert
+	Subject string `json:"subject"`
+}
+
+// QuoteSettings Replace all quote settings at this job version. Omit days for inclusive dates.
+type QuoteSettings struct {
+	// BusinessId Example: 019b72cd-bdce-7541-8069-78490982a211
+	BusinessId *openapi_types.UUID `json:"business_id,omitempty"`
+
+	// ChargeableDays Example: 2
+	ChargeableDays *int32 `json:"chargeable_days,omitempty"`
+
+	// CustomerId Example: 019b72cd-bdce-7541-8069-78490982a211
+	CustomerId *openapi_types.UUID `json:"customer_id,omitempty"`
+
+	// Discount Exactly one positive amount or percentage with a reason.
+	Discount  *Discount      `json:"discount,omitempty"`
+	Discounts []LineDiscount `json:"discounts"`
+
+	// Server Example: https://billing.example.com
+	Server *string `json:"server,omitempty"`
+
+	// Version Example: 2026-12-30T00:00:00Z
+	Version string `json:"version"`
+}
+
 // Receipt defines model for Receipt.
 type Receipt struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
 	Id openapi_types.UUID `json:"id"`
+}
+
+// Rental Net after line discount.
+type Rental struct {
+	// DayRateCents Example: 950
+	DayRateCents int64 `json:"day_rate_cents"`
+
+	// Discount Exactly one positive amount or percentage with a reason.
+	Discount *Discount `json:"discount,omitempty"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+
+	// NetCents Example: 1900
+	NetCents *string `json:"net_cents,omitempty"`
+
+	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
+	ProductId openapi_types.UUID `json:"product_id"`
+
+	// Quantity Example: 2
+	Quantity int32 `json:"quantity"`
 }
 
 // Review Review for equipment planning.
@@ -1045,6 +1288,28 @@ type SelectedUnit struct {
 	// State Example: ready
 	State string `json:"state"`
 }
+
+// SendQuote Submit the reviewed prices and job version. Domestic is the default.
+type SendQuote struct {
+	Overrides []VatOverride `json:"overrides"`
+
+	// Review Missing net means the job cannot yet be sent.
+	Review Quote `json:"review"`
+
+	// TaxCase One of domestic or reverse_charge or eu_service or third_country_service or exempt.
+	//
+	// Example: domestic
+	TaxCase *string `json:"tax_case,omitempty"`
+
+	// TaxExemptionReason Example: Exempt service
+	TaxExemptionReason *string `json:"tax_exemption_reason,omitempty"`
+
+	// VatRatePermyriad Example: 1900
+	VatRatePermyriad SendQuoteVatRatePermyriad `json:"vat_rate_permyriad"`
+}
+
+// SendQuoteVatRatePermyriad Example: 1900
+type SendQuoteVatRatePermyriad int32
 
 // Submission Submission for equipment planning.
 type Submission struct {
@@ -1118,6 +1383,18 @@ type UnitPage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// VatOverride Override for a single rental.
+type VatOverride struct {
+	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
+	ProductId openapi_types.UUID `json:"product_id"`
+
+	// VatRatePermyriad Example: 1900
+	VatRatePermyriad VatOverrideVatRatePermyriad `json:"vat_rate_permyriad"`
+}
+
+// VatOverrideVatRatePermyriad Example: 1900
+type VatOverrideVatRatePermyriad int32
+
 // AvailabilityParams defines parameters for Availability.
 type AvailabilityParams struct {
 	// Cursor Continue the conflict list for one product using its next_cursor.
@@ -1131,6 +1408,18 @@ type ListContainersParams struct {
 
 	// Limit Maximum page size.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListCustomersParams defines parameters for ListCustomers.
+type ListCustomersParams struct {
+	// Cursor Customer list filter or pagination.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Customer list filter or pagination.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Search Customer list filter or pagination.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
 }
 
 // ListInvitationsParams defines parameters for ListInvitations.
@@ -1250,6 +1539,12 @@ type AvailabilityJSONRequestBody = Period
 // DesignateContainerJSONRequestBody defines body for DesignateContainer for application/json ContentType.
 type DesignateContainerJSONRequestBody = Container
 
+// CreateCustomerJSONRequestBody defines body for CreateCustomer for application/json ContentType.
+type CreateCustomerJSONRequestBody = CustomerInput
+
+// EditCustomerJSONRequestBody defines body for EditCustomer for application/json ContentType.
+type EditCustomerJSONRequestBody = CustomerInput
+
 // InviteMemberJSONRequestBody defines body for InviteMember for application/json ContentType.
 type InviteMemberJSONRequestBody = Invite
 
@@ -1261,6 +1556,12 @@ type EditJobJSONRequestBody = Submission
 
 // PreviewJobJSONRequestBody defines body for PreviewJob for application/json ContentType.
 type PreviewJobJSONRequestBody = Plan
+
+// PrepareQuoteJSONRequestBody defines body for PrepareQuote for application/json ContentType.
+type PrepareQuoteJSONRequestBody = QuoteSettings
+
+// SendQuoteJSONRequestBody defines body for SendQuote for application/json ContentType.
+type SendQuoteJSONRequestBody = SendQuote
 
 // CreateLocationJSONRequestBody defines body for CreateLocation for application/json ContentType.
 type CreateLocationJSONRequestBody = LocationInput
@@ -1297,6 +1598,15 @@ type ServerInterface interface {
 	// DesignateContainer Designate a numbered case or rack
 	// (POST /v1/businesses/{business_id}/containers)
 	DesignateContainer(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// ListCustomers List eligible customers
+	// (GET /v1/businesses/{business_id}/customers)
+	ListCustomers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListCustomersParams)
+	// CreateCustomer Create a local customer
+	// (POST /v1/businesses/{business_id}/customers)
+	CreateCustomer(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// EditCustomer Replace local contact details
+	// (PATCH /v1/businesses/{business_id}/customers/{customer_id})
+	EditCustomer(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, customerId openapi_types.UUID)
 	// ListInvitations List open invitations without proofs
 	// (GET /v1/businesses/{business_id}/invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListInvitationsParams)
@@ -1324,6 +1634,18 @@ type ServerInterface interface {
 	// PreviewJob Preview a packing list without saving
 	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
 	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
+	// GetQuote Preview a saved job and its handover status
+	// (GET /v1/businesses/{business_id}/jobs/{job_id}/quote)
+	GetQuote(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	// PrepareQuote Save quote settings without changing reservations
+	// (POST /v1/businesses/{business_id}/jobs/{job_id}/quote)
+	PrepareQuote(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	// RetryQuote Replay the stored request at its original destination
+	// (POST /v1/businesses/{business_id}/jobs/{job_id}/quote/retry)
+	RetryQuote(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	// SendQuote Send a confirmed job once for review
+	// (POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send)
+	SendQuote(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
 	// LeaveBusiness Leave the business
 	// (POST /v1/businesses/{business_id}/leave)
 	LeaveBusiness(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
@@ -1512,6 +1834,135 @@ func (siw *ServerInterfaceWrapper) DesignateContainer(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DesignateContainer(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCustomers operation middleware
+func (siw *ServerInterfaceWrapper) ListCustomers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCustomersParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "search" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "search", r.URL.Query(), &params.Search, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "search"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "search", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCustomers(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCustomer operation middleware
+func (siw *ServerInterfaceWrapper) CreateCustomer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCustomer(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditCustomer operation middleware
+func (siw *ServerInterfaceWrapper) EditCustomer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "customer_id" -------------
+	var customerId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "customer_id", r.PathValue("customer_id"), &customerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "customer_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditCustomer(w, r, businessId, customerId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1894,6 +2345,146 @@ func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PreviewJob(w, r, businessId, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetQuote operation middleware
+func (siw *ServerInterfaceWrapper) GetQuote(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetQuote(w, r, businessId, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PrepareQuote operation middleware
+func (siw *ServerInterfaceWrapper) PrepareQuote(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PrepareQuote(w, r, businessId, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetryQuote operation middleware
+func (siw *ServerInterfaceWrapper) RetryQuote(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetryQuote(w, r, businessId, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendQuote operation middleware
+func (siw *ServerInterfaceWrapper) SendQuote(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendQuote(w, r, businessId, jobId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2953,6 +3544,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/handover", wrapper.Handover)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/units/{unit_id}/history", wrapper.History)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/movements", wrapper.MoveUnits)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/customers", wrapper.ListCustomers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/customers", wrapper.CreateCustomer)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/customers/{customer_id}", wrapper.EditCustomer)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/quote", wrapper.GetQuote)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/quote", wrapper.PrepareQuote)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/quote/send", wrapper.SendQuote)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/quote/retry", wrapper.RetryQuote)
 
 	return m
 }

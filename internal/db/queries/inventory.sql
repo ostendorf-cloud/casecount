@@ -18,7 +18,7 @@ SELECT id FROM businesses WHERE id=$1 FOR UPDATE NOWAIT;
 SELECT id FROM businesses WHERE id=$1 FOR UPDATE;
 
 -- name: Products :many
-SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,
+SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,p.rentable,p.day_rate_cents,
  CASE WHEN p.tracking='unit' THEN u.owned ELSE c.total END::bigint AS owned,
  CASE WHEN p.tracking='unit' THEN u.usable ELSE c.total END::bigint AS usable
 FROM products p
@@ -40,14 +40,14 @@ AND (strpos(lower(p.name),lower(sqlc.arg(search)::text))>0 OR strpos(lower(p.man
 ORDER BY p.id LIMIT sqlc.arg(page_size);
 
 -- name: CreateProduct :one
-INSERT INTO products(business_id,name,manufacturer,category,description,tracking)
-VALUES($1,$2,$3,$4,$5,$6) RETURNING id;
+INSERT INTO products(business_id,name,manufacturer,category,description,tracking,rentable,day_rate_cents)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id;
 
 -- name: LockProduct :one
 SELECT id,tracking,archived_at FROM products WHERE business_id=$1 AND id=$2 FOR UPDATE;
 
 -- name: EditProduct :exec
-UPDATE products SET name=coalesce(sqlc.narg(name),name),manufacturer=coalesce(sqlc.narg(manufacturer),manufacturer),
+UPDATE products SET rentable=coalesce(sqlc.narg(rentable),rentable),day_rate_cents=coalesce(sqlc.narg(day_rate_cents),day_rate_cents),name=coalesce(sqlc.narg(name),name),manufacturer=coalesce(sqlc.narg(manufacturer),manufacturer),
 category=coalesce(sqlc.narg(category),category),description=coalesce(sqlc.narg(description),description),
 tracking=coalesce(sqlc.narg(tracking),tracking),updated_at=now()
 WHERE business_id=$1 AND id=$2;

@@ -18,7 +18,7 @@ UPDATE jobs SET name=$3,place=$4,note=$5,state=$6,first_day=sqlc.arg(first_day):
 WHERE business_id=$1 AND id=$2 RETURNING updated_at;
 
 -- name: Lines :many
-SELECT l.product_id,l.quantity,l.packed,
+SELECT l.product_id,l.quantity,l.packed,l.discount_percent_permyriad,l.discount_amount_cents,l.discount_reason,
  ARRAY(SELECT unit_id FROM packing_picks WHERE business_id=l.business_id AND line_id=l.id ORDER BY unit_id)::uuid[] AS picks
 FROM packing_lines l WHERE l.business_id=$1 AND l.job_id=$2 ORDER BY l.id LIMIT 101;
 
@@ -156,3 +156,53 @@ LEFT JOIN jobs j ON j.business_id=v.business_id AND j.id=v.job_id
 WHERE v.business_id=$1 AND u.id>$2 AND u.product_id=ANY(sqlc.arg(ids)::uuid[]) AND u.state='ready'
  AND v.destination IN ('service','out','missing') AND v.job_id IS DISTINCT FROM sqlc.arg(excluded)::uuid
 ORDER BY u.id LIMIT 500;
+
+-- name: QuoteJob :one
+SELECT name,state,updated_at,(last_day-first_day+1)::integer AS days,chargeable_days,
+ local_customer_id,remote_server,remote_business,remote_customer,
+ discount_percent_permyriad,discount_amount_cents,discount_reason
+FROM jobs WHERE business_id=$1 AND id=$2 FOR UPDATE;
+
+-- name: RentalLines :many
+SELECT l.product_id,l.quantity,p.name,p.rentable,p.day_rate_cents,
+ l.discount_percent_permyriad,l.discount_amount_cents,l.discount_reason
+FROM packing_lines l JOIN products p ON p.business_id=l.business_id AND p.id=l.product_id
+WHERE l.business_id=$1 AND l.job_id=$2 ORDER BY p.id LIMIT 101 FOR UPDATE OF p;
+
+-- name: SetQuote :one
+UPDATE jobs SET chargeable_days=$3,local_customer_id=$4,remote_server=$5,remote_business=$6,remote_customer=$7,
+ discount_percent_permyriad=$8,discount_amount_cents=$9,discount_reason=$10,updated_at=clock_timestamp()
+WHERE business_id=$1 AND id=$2 RETURNING updated_at;
+
+-- name: SetDiscount :execrows
+UPDATE packing_lines SET discount_percent_permyriad=$4,discount_amount_cents=$5,discount_reason=$6
+WHERE business_id=$1 AND job_id=$2 AND product_id=$3;
+
+-- name: Customers :many
+SELECT id,name,address,email FROM local_customers WHERE business_id=$1 AND id>$2
+AND strpos(lower(name),lower(sqlc.arg(search)::text))>0 ORDER BY id LIMIT $3;
+
+-- name: Customer :one
+SELECT id,name,address,email FROM local_customers WHERE business_id=$1 AND id=$2;
+
+-- name: NewCustomer :one
+INSERT INTO local_customers(business_id,name,address,email) VALUES($1,$2,$3,$4) RETURNING id,name,address,email;
+
+-- name: EditCustomer :one
+UPDATE local_customers SET name=$3,address=$4,email=$5,updated_at=clock_timestamp()
+WHERE business_id=$1 AND id=$2 RETURNING id,name,address,email;
+
+-- name: Attempt :one
+SELECT * FROM quote_handovers WHERE business_id=$1 AND job_id=$2;
+
+-- name: ReserveQuote :one
+INSERT INTO quote_handovers(business_id,job_id,destination,remote_business,request_key,snapshot,state)
+VALUES($1,$2,$3,$4,$5,$6,'pending')
+ON CONFLICT(business_id,job_id) DO UPDATE SET destination=$3,remote_business=$4,request_key=$5,snapshot=$6,
+ state='pending',detail=NULL,updated_at=clock_timestamp() WHERE quote_handovers.state='rejected'
+RETURNING *;
+
+-- name: FinishQuote :exec
+UPDATE quote_handovers SET state=$4,remote_quote=$5,detail=$6,updated_at=clock_timestamp()
+WHERE business_id=$1 AND job_id=$2 AND request_key=$3 AND state IN ('pending','uncertain')
+ AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND ($4='rejected' OR $6='quote_gone')));
