@@ -29,6 +29,7 @@ A feature covers the OpenAPI contract and both generated clients, Go server, dat
 - The migration role owns the tables. The API and accounts-go have separate serving roles.
 - The browser uses its own origin. Keep the stub confined to development and tests.
 - See [the stock decision](decisions/0001-stock-is-units-or-counted-changes.md) before changing quantities or adding reservations.
+- [Movements](decisions/0002-derive-whereabouts-from-movements.md) track numbered units only. Lock business before jobs and products.
 
 ## Deployment
 

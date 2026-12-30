@@ -20,10 +20,12 @@ Team members sign in, search equipment and record units or changes in quantity. 
 
 Crews plan jobs, pick numbered units, mark lines packed and print packing lists. Confirmed jobs reserve quantities for whole days. A crew can accept shortages and competing picks after reviewing the conflicts. Drafts and canceled jobs reserve nothing.
 
+Crews nest numbered units in cases and racks, place them at warehouse locations, check them out to confirmed jobs and record partial returns. The latest movement determines whereabouts. Missing units remain outstanding. Service, early departures, extras and overdue units affect availability. Condition determines ownership and usability.
+
 ## What it does not do
 
+- Counted stock stays on packing lists without physical tracking.
 - Crews include preparation and return in the dates they choose. There are no hourly bookings or automatic buffers.
-- Location tracking and checkout need a movement history. Stock records describe ownership only.
 - Public rentals and billing fall outside the warehouse team's work.
 
 ## Basics

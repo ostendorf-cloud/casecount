@@ -29,11 +29,17 @@ Use numbered units for gear whose condition matters. A defective unit stays in t
 
 In **Jobs**, enter the first and last day, including any days for preparation and return. Create a draft, add a place and notes, then search for equipment under **Add to packing list**. Each type has one quantity. You can pick ready units within that quantity. Save the list to keep your changes.
 
-A draft shows what would be free. Confirmation reserves the equipment for both dates and every day between them. **Free** on the equipment pages is current usable stock minus the largest daily reservation total in the chosen range. Two jobs on separate days can use the same equipment. On a packing list the free figure excludes that job so you can compare it with your request.
+A draft shows what would be free. Confirmation reserves the equipment for both dates and every day between them. **Free** on the equipment pages is current usable stock minus the largest daily combined demand in the chosen range. Two jobs on separate days can use the same equipment. On a packing list the free figure excludes that job so you can compare it with your request.
 
 Check the names and dates on shortage warnings and the numbers on duplicate or unavailable picks. Each job appears with its dates at the first interval it affects for each warning kind and unit. Those dates also show which later intervals it affects. Use **Next page** to review additional entries before choosing **Confirm anyway**. If the conflicts change, review them again. Free stock can go below zero. Record losses and defects as usual. The warehouse shows affected jobs, and warnings stay on the list until resolved.
 
 Tick **Packed** for each completed line and save. Use **Print packing list** for a paper copy. Packing leaves the reservation in place. Canceling releases it, and reopening creates a draft of the same job. Reservations end after the last day.
+
+## Move numbered units
+
+Create **Warehouse locations** in Equipment. Open **Location and history** on a numbered unit to designate a case or rack, pack a child, move the load or send it to service. On a confirmed list, open **Equipment handover** and review the contents and extras before checkout. Check in any subset and mark exceptions. Missing units stay with the job until recovery or recorded loss. Settle all units before changing reservations or canceling. Counted items stay on the list.
+
+Daily demand includes the greater of each booking and the ready units actually out for it. Early departures, overdue and missing units and service also reduce free stock from today in UTC. A defective return changes condition. A sale or loss retires the unit.
 
 ## 🚀 Quick start
 
