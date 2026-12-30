@@ -5,6 +5,7 @@ import { useQuery } from '@pinia/colada'
 const { t, locale } = useI18n()
 const { $api } = useNuxtApp()
 const route = useRoute()
+const router = useRouter()
 const path = useLocalePath()
 usePageHeading()
 const roles: Models['Role'][] = ['owner', 'office', 'warehouse', 'read_only']
@@ -125,7 +126,12 @@ async function start() {
   location.assign(unwrap(await $api.POST('/v1/account/deletion/start')).url)
 }
 async function erase() {
-  unwrap(await $api.POST('/v1/account/deletion/confirm', { body: { confirm: true } }))
+  try {
+    unwrap(await $api.POST('/v1/account/deletion/confirm', { body: { confirm: true } }))
+  } catch (error) {
+    await router.replace({ query: { ...route.query, confirm: undefined } })
+    throw error
+  }
   location.replace(path('/sign-in'))
 }
 </script>

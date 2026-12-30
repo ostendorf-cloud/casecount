@@ -371,3 +371,55 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     }
   })
 }
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test(
+    'restart account deletion after refusal ' + locale,
+    { tag: '@deletion-' + locale },
+    async ({ page }) => {
+      const base = process.env.CASECOUNT_TEST_URL!
+      const account = base + '/' + locale + '/account'
+      const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+      const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+      await page.goto(base + '/' + locale + '/sign-in')
+      await page.getByRole('link', { name: /Crew ID/ }).click()
+      await expect(button('add')).toBeVisible()
+      await page.goto(account)
+      await page.route(
+        '**/deletion/confirm',
+        (r) =>
+          r.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            json: { status: 409, code: 'conflict', detail: 'conflict' },
+          }),
+        { times: 1 },
+      )
+      const requests: string[] = []
+      page.on('request', (r) => {
+        if (r.url().includes('/v1/account/deletion/'))
+          requests.push(new URL(r.url()).pathname.split('/').pop()!)
+      })
+      for (const reason of ['failed', 'last_owner']) {
+        requests.length = 0
+        await button('reauth').click()
+        await expect(page).toHaveURL(account + '?confirm=1')
+        await button('deleteAccount').click()
+        await expect(page.getByRole('dialog')).toBeVisible()
+        expect(requests).toEqual(['start'])
+        await button('apply').click()
+        await expect(page.getByText(labels[reason], { exact: true })).toBeVisible()
+        await expect(page).toHaveURL(account)
+        await expect(button('reauth')).toBeEnabled()
+        await expect(button('deleteAccount')).toHaveCount(0)
+        expect(requests).toEqual(['start', 'confirm'])
+      }
+      await page.goto(account + '?confirm=1')
+      await button('deleteAccount').click()
+      await button('apply').click()
+      await expect(page.getByText(labels.failed, { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(account)
+      await expect(button('reauth')).toBeEnabled()
+    },
+  )
+}

@@ -16,6 +16,15 @@ import (
 )
 
 func TestBrowser(t *testing.T) {
+	// Separate fixtures keep the OIDC round trips within the per-client rate limit.
+	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion") })
+	for _, locale := range []string{"en-US", "de-DE"} {
+		t.Run("deletion/"+locale, func(t *testing.T) { browser(t, "--grep", "@deletion-"+locale) })
+	}
+}
+
+func browser(t *testing.T, filter, tag string) {
+	t.Helper()
 	ln, e := net.Listen("tcp", "127.0.0.1:0")
 	must(t, e)
 	addr := ln.Addr().String()
@@ -51,7 +60,7 @@ func TestBrowser(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	cmd := exec.CommandContext(t.Context(), "pnpm", "exec", "playwright", "test", "e2e", "--reporter=line", "--timeout=25000")
+	cmd := exec.CommandContext(t.Context(), "pnpm", "exec", "playwright", "test", "e2e", filter, tag, "--reporter=line", "--timeout=25000")
 	cmd.Dir = "../../apps/app"
 	cmd.Env = append(os.Environ(), "CASECOUNT_TEST_URL="+base, "CASECOUNT_TEST_HOME="+home, "NODE_EXTRA_CA_CERTS="+ca)
 	cmd.Stdout = os.Stdout
