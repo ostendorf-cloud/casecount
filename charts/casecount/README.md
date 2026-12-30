@@ -15,7 +15,7 @@ Provision PostgreSQL 18 with the roles in [roles.sql](https://github.com/ostendo
 | `api.oidcClientSecretName` | `clientSecret` | Confidential OIDC client |
 | `migrate.databaseUrlSecretName` | `url` | Migration Job as `casecount_migrate` |
 
-Copy [minimal-values.yaml](https://github.com/ostendorf-cloud/casecount/blob/main/charts/casecount/ci/minimal-values.yaml) to `crew.yaml` and replace the sample settings. Use an HTTPS origin without a trailing slash for `publicUrl`. Register `<publicUrl>/v1/auth/callback` for the authorization code flow with PKCE. The issuer must provide verified email addresses. Set the allowed addresses and the initial business name.
+Copy [minimal-values.yaml](https://github.com/ostendorf-cloud/casecount/blob/main/charts/casecount/ci/minimal-values.yaml) to `crew.yaml` and replace the sample settings. Use an HTTPS origin without a trailing slash for `publicUrl`. Register `<publicUrl>/v1/auth/callback` and `<publicUrl>/v1/oidc/crew/callback` for the authorization code flow with PKCE. The issuer must provide verified email addresses. Set `migrate.ownerEmail` and the initial business name. Before upgrading from the address list, stop all old replicas. Only the migration hook needs the initial owner address.
 
 ## Routes and access
 
@@ -69,7 +69,7 @@ Kubernetes: `>=1.30.0-0`
 | api.ingressTlsSecret | string | `""` | Name of the Secret with the TLS certificate. Empty creates no TLS section. |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`CASECOUNT_LOG_LEVEL`). |
 | api.nodeSelector | object | `{}` | Node selector of the pod. |
-| api.oidcClientId | string | `""` | Client ID at the provider (`CASECOUNT_OIDC_CLIENT_ID`). Required. Its redirect URI is `publicUrl` plus `/v1/auth/callback`. |
+| api.oidcClientId | string | `""` | Client ID at the provider (`CASECOUNT_OIDC_CLIENT_ID`). Required. Register both `/v1/auth/callback` and `/v1/oidc/crew/callback` under `publicUrl`. |
 | api.oidcClientSecretKey | string | `"clientSecret"` | Key in that Secret. |
 | api.oidcClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the provider (`CASECOUNT_OIDC_CLIENT_SECRET`). Required. |
 | api.oidcIssuer | string | `""` | Issuer of the OpenID Connect provider, with `https` (`CASECOUNT_OIDC_ISSUER`). Required. |

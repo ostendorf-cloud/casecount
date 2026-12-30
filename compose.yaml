@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Elastic-2.0
 # Local demo data only. Published ports listen on loopback.
 x-login: &login
-  CASECOUNT_PUBLIC_URL: http://127.0.0.1:3000
-  CASECOUNT_OIDC_ISSUER: http://127.0.0.1:8081
+  CASECOUNT_PUBLIC_URL: https://127.0.0.1:3000
+  CASECOUNT_OIDC_ISSUER: https://127.0.0.1:8081
   CASECOUNT_OIDC_CLIENT_ID: casecount
   CASECOUNT_OIDC_CLIENT_SECRET: ${CASECOUNT_OIDC_CLIENT_SECRET:?Use task up}
 x-server: &server
@@ -41,6 +41,9 @@ services:
     environment:
       <<: *login
       CASECOUNT_STUB_ADDR: ":8081"
+    volumes:
+      - ./.tmp/tls/local.pem:/tls/local.pem:ro
+      - ./.tmp/tls/local.key:/tls/local.key:ro
     ports:
       - "127.0.0.1:8081:8081"
   api:
@@ -49,8 +52,11 @@ services:
     image: casecount-api:local
     # The issuer must resolve to loopback both here and in the browser.
     network_mode: service:oidc-stub
+    volumes:
+      - ./.tmp/tls/local.pem:/tls/local.pem:ro
     environment:
       <<: *login
+      SSL_CERT_FILE: /tls/local.pem
       CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
       CASECOUNT_DATABASE_URL: postgres://casecount_app@db/casecount?sslmode=disable
       CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@db/casecount?sslmode=disable
@@ -68,7 +74,7 @@ services:
     build: {context: ., dockerfile: build/app/Containerfile}
     environment:
       STATIC_SERVER_LISTEN_ADDR: ":8080"
-      STATIC_SERVER_VAR_API_URL: http://127.0.0.1:3000
+      STATIC_SERVER_VAR_API_URL: https://127.0.0.1:3000
       STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-https://simon-ostendorf.de/imprint}
       STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-https://simon-ostendorf.de/privacy}
     healthcheck:
@@ -119,6 +125,8 @@ services:
     command: ["node", "/local-proxy.mjs"]
     volumes:
       - ./build/app/local-proxy.mjs:/local-proxy.mjs:ro
+      - ./.tmp/tls/local.pem:/tls/local.pem:ro
+      - ./.tmp/tls/local.key:/tls/local.key:ro
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

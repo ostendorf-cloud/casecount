@@ -45,7 +45,7 @@ api:
   trustedProxyHeader: ""
   # -- Issuer of the OpenID Connect provider, with `https` (`CASECOUNT_OIDC_ISSUER`). Required.
   oidcIssuer: ""
-  # -- Client ID at the provider (`CASECOUNT_OIDC_CLIENT_ID`). Required. Its redirect URI is `publicUrl` plus `/v1/auth/callback`.
+  # -- Client ID at the provider (`CASECOUNT_OIDC_CLIENT_ID`). Required. Register both `/v1/auth/callback` and `/v1/oidc/crew/callback` under `publicUrl`.
   oidcClientId: ""
   # -- Label on the sign-in button. Defaults to Keycloak.
   oidcName: ""

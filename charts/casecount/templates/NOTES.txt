@@ -1,6 +1,6 @@
 {{/* SPDX-License-Identifier: Elastic-2.0 */}}
 Sign in at {{ .Values.publicUrl }}/en-US/sign-in
-Register {{ .Values.publicUrl }}/v1/auth/callback with the provider.
+Register {{ .Values.publicUrl }}/v1/auth/callback and {{ .Values.publicUrl }}/v1/oidc/crew/callback with the provider.
 Forward /v1 unchanged to the API and / to the web app. Keep metrics internal.
 Check the HTTP and metrics peers if NetworkPolicies are enabled.
 
