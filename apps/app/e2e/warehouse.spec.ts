@@ -674,3 +674,28 @@ test('check out 101 saved picks in two batches without changing the plan', async
     })
   }
 })
+
+test('identify a newer parent case after ten older children', async ({ page }) => {
+  const { base, write, line, url } = await warehouseFixture(page)
+  const children = await line('Microphones', 10)
+  const parent = (await line('Microphone case', 1)).picks[0]!
+  await write('/containers', { unit_id: parent, kind: 'case' })
+  let number = 0
+  const expected = []
+  for (const root of [...children.picks, parent]) {
+    const { items } = await (await page.request.get(url + '/positions?root=' + root)).json()
+    if (root === parent) number = items[0].number
+    expected.push({ id: root, version: items[0].version })
+  }
+  await write('/movements', {
+    client_id: crypto.randomUUID(),
+    action: 'pack',
+    units: children.picks,
+    container_id: parent,
+    expected,
+  })
+  await page.goto(base + '/en-US/equipment/' + children.product_id)
+  const details = page.locator('article details').first()
+  await details.locator('summary').click()
+  await expect(details.locator('p').filter({ hasText: 'Microphone case · Unit ' + number })).toBeVisible()
+})

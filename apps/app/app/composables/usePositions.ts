@@ -15,6 +15,16 @@ export function usePositions(business: () => string) {
     for (const item of page.items) item.parents = item.parents.slice(0, 2)
     return page
   }
+  async function position(id: string) {
+    // The positions cursor is exclusive. UUIDv7's variant keeps the low 64 bits
+    // nonzero, so stepping back one cannot change the timestamp or version.
+    const low = BigInt('0x' + id.slice(19).replace('-', '')) - 1n
+    const hex = low.toString(16).padStart(16, '0')
+    const cursor = id.slice(0, 19) + hex.slice(0, 4) + '-' + hex.slice(4)
+    const [row] = (await positions(undefined, cursor, 1)).items
+    if (row?.id !== id) throw new Error('stale_move')
+    return row
+  }
   async function handover(job_id: string, cursor?: string) {
     return unwrap(
       await $api.GET('/v1/businesses/{business_id}/jobs/{job_id}/handover', {
@@ -42,5 +52,5 @@ export function usePositions(business: () => string) {
     return [...rows.values()].sort((a, b) => a.id.localeCompare(b.id))
   }
 
-  return { positions, handover, contents }
+  return { positions, position, handover, contents }
 }

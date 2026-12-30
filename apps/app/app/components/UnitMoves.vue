@@ -22,7 +22,7 @@ const busy = ref(false),
   locationId = ref(''),
   target = ref(''),
   accepted = ref(false)
-const { positions, handover, contents } = usePositions(() => props.business)
+const { positions, position, handover, contents } = usePositions(() => props.business)
 const choices = shallowRef<Position[]>([])
 const next = ref<string>()
 const outstanding = shallowRef<Position[]>([])
@@ -171,7 +171,7 @@ async function load(keep = false) {
     chosen.value = [props.unit]
     await review()
     const id = current.value?.parent_id
-    if (id) parent.value = (await positions(id, undefined, 10)).items.find((u) => u.id === id)
+    if (id) parent.value = await position(id)
   }
   locations.value = await pages(async (cursor) =>
     unwrap(
