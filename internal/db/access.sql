@@ -173,7 +173,7 @@ BEGIN
  AND i.payload->>'business'=b::text AND i.payload->>'role'=member_role AND i.payload->>'binding'=binding::text;
  IF recipient_email IS NULL THEN
   IF NOT EXISTS(SELECT FROM public.users u WHERE u.id=person AND u.invitation_binding=binding AND lower(u.email)=lower(address)) THEN
-   RAISE EXCEPTION 'recipient mismatch';
+   RAISE EXCEPTION 'recipient mismatch' USING ERRCODE='CC001';
   END IF;
  ELSE
   IF recipient_email<>lower(address) OR binding<>'00000000-0000-0000-0000-000000000000'::uuid THEN

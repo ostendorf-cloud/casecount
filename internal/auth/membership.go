@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ostendorf-cloud/accounts-go"
 	"github.com/ostendorf-cloud/casecount/internal/api/gen"
@@ -28,6 +29,10 @@ type scope struct {
 	business string
 }
 type appliedKey struct{}
+type grantResult struct {
+	applied  bool
+	mismatch bool
+}
 type revokeKey struct{}
 
 func authorize(ctx context.Context, a accounts.Account, op string, v *accounts.ManagedInvitation) bool {
@@ -53,10 +58,14 @@ func apply(ctx context.Context, tx pgx.Tx, a accounts.Acceptance) error {
 	if json.Unmarshal(a.Payload, &v) != nil || !v.Role.Valid() || v.Business == uuid.Nil {
 		return accounts.ErrInvalid
 	}
-	if done, ok := ctx.Value(appliedKey{}).(*bool); ok {
-		*done = true
+	err := q.New(tx).GrantInvitation(ctx, q.GrantInvitationParams{Invitation: a.InvitationID, Person: a.AccountID, Business: v.Business, MemberRole: string(v.Role), Binding: v.Binding})
+	// accounts-go hides Apply errors after rollback. Preserve only the known refusal.
+	if result, ok := ctx.Value(appliedKey{}).(*grantResult); ok {
+		var pg *pgconn.PgError
+		result.applied = err == nil
+		result.mismatch = errors.As(err, &pg) && pg.Code == "CC001"
 	}
-	return q.New(tx).GrantInvitation(ctx, q.GrantInvitationParams{Invitation: a.InvitationID, Person: a.AccountID, Business: v.Business, MemberRole: string(v.Role), Binding: v.Binding})
+	return err
 }
 
 func (s *Service) configure(ctx context.Context, p *pgxpool.Pool) error {
@@ -162,8 +171,8 @@ func (s *Service) Begin(w http.ResponseWriter, r *http.Request, proof string, de
 func (s *Service) Complete(w http.ResponseWriter, r *http.Request) (string, error) {
 	s.cookie(w, "provider", "", -1)
 	args := r.URL.Query()
-	var applied bool
-	g, err := s.service.CompleteOIDC(context.WithValue(r.Context(), appliedKey{}, &applied), "crew", s.value(r, "provider"), args.Get("state"), args.Get("code"))
+	var result grantResult
+	g, err := s.service.CompleteOIDC(context.WithValue(r.Context(), appliedKey{}, &result), "crew", s.value(r, "provider"), args.Get("state"), args.Get("code"))
 	var challenge *accounts.DeletionChallenge
 	if errors.As(err, &challenge) {
 		s.cookie(w, "deletion", challenge.Challenge, 300)
@@ -173,7 +182,7 @@ func (s *Service) Complete(w http.ResponseWriter, r *http.Request) (string, erro
 		return "", err
 	}
 	target := "/en-US/join?confirm=1"
-	if applied {
+	if result.applied {
 		target = "/"
 	}
 	return target, s.service.SetSessionCookies(w, s.cfg.Public, s.prefix+"session", s.prefix+"csrf", g)
@@ -181,7 +190,13 @@ func (s *Service) Complete(w http.ResponseWriter, r *http.Request) (string, erro
 func (s *Service) Confirm(w http.ResponseWriter, r *http.Request, deleting bool) error {
 	token, csrf := s.value(r, "session"), r.Header.Get("X-CSRF-Token")
 	if !deleting {
-		return s.service.AcceptInvitation(r.Context(), token, csrf, accounts.InvitedSignup{})
+		var result grantResult
+		ctx := context.WithValue(r.Context(), appliedKey{}, &result)
+		err := s.service.AcceptInvitation(ctx, token, csrf, accounts.InvitedSignup{})
+		if err != nil && result.mismatch {
+			return accounts.ErrForbidden
+		}
+		return err
 	}
 	s.cookie(w, "deletion", "", -1)
 	outcome, err := s.service.DeleteAccount(r.Context(), token, csrf, accounts.DeletionProof{Challenge: s.value(r, "deletion")})

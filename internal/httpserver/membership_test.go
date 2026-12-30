@@ -59,7 +59,7 @@ func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.St
 	return srv, stub, c, service
 }
 func TestMembership(t *testing.T) {
-	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "createDuringDelete", "listDuringDelete", "rollback"} {
+	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "createDuringDelete", "listDuringDelete", "mismatch", "rollback"} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); membership(t, scenario) })
 	}
 }
@@ -324,6 +324,17 @@ func membership(t *testing.T, scenario string) {
 	call("POST", "/v1/invitation/start", proof, 403, nil)
 	proof = invite()
 	call("GET", invites, "", 200, &open)
+	if scenario == "mismatch" {
+		stub.SetClaims(claims())
+		client.Jar, e = cookiejar.New(nil)
+		must(t, e)
+		follow(start("/v1/invitation/start", proof), 303)
+		call("POST", "/v1/invitation/accept", confirm, 403, nil)
+		check("SELECT count(*)=1 AND bool_and(role='owner') FROM business_members")
+		check("SELECT count(*)=1 FROM accounts_go.invitation_acceptances")
+		check("SELECT uses=0 FROM accounts_go.invitations ORDER BY created_at DESC LIMIT 1")
+		stub.SetClaims(values)
+	}
 	client.Jar = guest
 	follow(call("GET", "/v1/auth/sign-in", "", 302, nil), 303)
 	call("GET", business+"/products", "", 404, nil)
@@ -352,6 +363,9 @@ func membership(t *testing.T, scenario string) {
 	}
 	call("POST", "/v1/invitation/accept", confirm, 204, nil)
 	call("GET", business+"/products", "", 200, nil)
+	if scenario == "mismatch" {
+		return
+	}
 	client.Jar = owner
 	call("PATCH", target, `{"role":"owner"}`, 204, nil)
 
