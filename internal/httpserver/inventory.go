@@ -147,6 +147,22 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if v.State != nil && *v.State != "ready" && *v.State != "defective" && *v.State != "retired" {
 			return nil, errInvalid
 		}
+		if _, e := tx.LockWarehouse(r.Context(), b); e != nil {
+			return nil, e
+		}
+		if v.State != nil {
+			rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Target: &id, PageSize: 1})
+			if e != nil {
+				return nil, e
+			}
+			if len(rows) == 0 {
+				return nil, pgx.ErrNoRows
+			}
+			u := rows[0]
+			if (*v.State == "retired" && (u.Destination != "warehouse" || u.ParentID != nil || u.Kind != "")) || (*v.State != "retired" && (u.Destination == "lost" || u.Destination == "sold")) {
+				return nil, inventory.ErrMove
+			}
+		}
 		// A packing pick also takes a unit key lock after locking the product.
 		if _, err := tx.LockUnitProduct(r.Context(), q.LockUnitProductParams{BusinessID: b, ID: id}); err != nil {
 			return nil, err

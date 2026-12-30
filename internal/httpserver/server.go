@@ -152,6 +152,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		limit := int64(32 << 10)
 		switch pattern {
 		case "POST /v1/businesses/{business_id}/jobs",
+			"POST /v1/businesses/{business_id}/movements",
 			"PATCH /v1/businesses/{business_id}/jobs/{job_id}",
 			"POST /v1/businesses/{business_id}/jobs/{job_id}/preview":
 			limit = 512 << 10
@@ -195,6 +196,16 @@ func fail(w http.ResponseWriter, e error) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(409)
 		_ = json.NewEncoder(w).Encode(gen.Problem{Status: 409, Code: "reservation_conflict", Detail: "Review the conflicts before confirming.", Review: &warning.review})
+	case errors.Is(e, inventory.ErrMove):
+		problem(w, 409, "invalid_move")
+	case errors.Is(e, inventory.ErrStaleMove):
+		problem(w, 409, "stale_move")
+	case errors.Is(e, inventory.ErrReuse):
+		problem(w, 409, "reused_id")
+	case errors.Is(e, inventory.ErrOutstanding):
+		problem(w, 409, "outstanding")
+	case errors.As(e, &pg) && pg.Code == "23505":
+		problem(w, 409, "conflict")
 	case errors.Is(e, errStale):
 		problem(w, 409, "stale_job")
 	case errors.Is(e, inventory.ErrPick):

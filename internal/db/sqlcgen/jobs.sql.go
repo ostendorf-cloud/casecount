@@ -38,7 +38,28 @@ WITH limits AS (
  JOIN limits x ON x.pid=l.product_id
  WHERE j.business_id=$1 AND j.id<>$5::uuid AND j.state='confirmed'
  AND j.first_day<=$4::text::date AND j.last_day>=$3::text::date
+), physical AS (
+ SELECT u.product_id AS pid,u.number,u.id AS uid,v.job_id AS jid,
+ CASE WHEN v.destination='out' AND j.last_day<today.d THEN 'overdue' ELSE v.destination END AS reason,
+ greatest(today.d,$3::text::date) AS lo,
+ CASE WHEN v.destination='out' AND j.last_day>=today.d THEN least(j.last_day,$4::text::date)
+ ELSE $4::text::date END AS hi,
+ row_number() OVER (PARTITION BY u.product_id,v.job_id ORDER BY u.id) AS ordinal
+ FROM last_moves v JOIN units u ON u.business_id=v.business_id AND u.id=v.unit_id
+ JOIN limits x ON x.pid=u.product_id
+ LEFT JOIN jobs j ON j.business_id=v.business_id AND j.id=v.job_id
+ CROSS JOIN (SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS d) today
+ WHERE v.business_id=$1 AND u.state='ready' AND v.destination IN ('out','missing','service')
+ AND v.job_id IS DISTINCT FROM $5::uuid
+), uncovered AS (
+ SELECT p.pid,p.jid,p.lo,least(p.hi,b.lo-1) AS hi
+ FROM physical p LEFT JOIN bookings b ON b.pid=p.pid AND b.jid=p.jid AND p.ordinal<=b.quantity
+ UNION ALL
+ SELECT p.pid,p.jid,greatest(p.lo,b.hi+1),p.hi
+ FROM physical p JOIN bookings b ON b.pid=p.pid AND b.jid=p.jid AND p.ordinal<=b.quantity
 ), tracks AS (
+ SELECT pid,jid,lo,hi,1 AS quantity,0 AS num,'shortage'::text AS kind FROM uncovered WHERE lo<=hi
+ UNION ALL
  SELECT b.pid,b.jid,b.lo,b.hi,b.quantity,0 AS num,'shortage'::text AS kind FROM bookings b
  UNION ALL
  SELECT x.pid,NULL::uuid,$3::text::date,$4::text::date,0,0,'shortage' FROM limits x
@@ -67,7 +88,7 @@ WITH limits AS (
  min(d) FILTER (WHERE excess>0) OVER (PARTITION BY pid,num,kind ORDER BY d DESC) AS next_issue
  FROM levels
 ), contributors AS (
- SELECT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
+ SELECT DISTINCT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
  FROM tracks b JOIN intervals i ON i.pid=b.pid AND i.num=b.num AND i.kind=b.kind AND i.d=b.lo
  WHERE i.next_issue<=b.hi AND b.jid IS NOT NULL
 ), conflicts AS (
@@ -75,6 +96,11 @@ WITH limits AS (
  concat(i.pid,'/',i.kind,'/',i.num,'/',i.d,'/',c.jid) AS marker
  FROM intervals i LEFT JOIN contributors c USING(pid,num,kind,d)
  WHERE i.excess>0
+ UNION ALL
+ SELECT p.pid,p.number,p.reason,p.lo,p.hi,0,p.jid,
+ concat(p.pid,'/',p.reason,'/',p.number,'/',p.lo,'/',p.jid)
+ FROM physical p WHERE p.lo<=p.hi AND ($6::boolean OR p.uid=ANY($7::uuid[])
+ OR EXISTS (SELECT FROM intervals i WHERE i.pid=p.pid AND i.num=0 AND i.excess>0 AND i.d<=p.hi AND i.until_day>=p.lo))
 ), ranked AS (
  SELECT f.pid,f.num,f.kind,f.d,f.until_day,f.excess,f.jid,f.marker,
  row_number() OVER (PARTITION BY f.pid ORDER BY f.marker COLLATE "C") AS seq
@@ -288,7 +314,7 @@ func (q *Queries) LockJob(ctx context.Context, arg LockJobParams) (LockJobRow, e
 
 const lockTypes = `-- name: LockTypes :many
 SELECT id FROM products WHERE business_id=$1 AND id=ANY($2::uuid[])
-ORDER BY id LIMIT 200 FOR UPDATE
+ORDER BY id LIMIT 1001 FOR UPDATE
 `
 
 type LockTypesParams struct {
@@ -350,6 +376,70 @@ func (q *Queries) NewJob(ctx context.Context, arg NewJobParams) (NewJobRow, erro
 	var i NewJobRow
 	err := row.Scan(&i.ID, &i.UpdatedAt)
 	return i, err
+}
+
+const physicalInputs = `-- name: PhysicalInputs :many
+SELECT u.id,u.product_id,v.revision,v.destination,v.job_id,coalesce(j.name,'')::text AS name,coalesce(j.first_day::text,'')::text AS first_day,coalesce(j.last_day::text,'')::text AS last_day,
+ (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS today
+FROM last_moves v JOIN units u ON u.business_id=v.business_id AND u.id=v.unit_id
+LEFT JOIN jobs j ON j.business_id=v.business_id AND j.id=v.job_id
+WHERE v.business_id=$1 AND u.id>$2 AND u.product_id=ANY($3::uuid[]) AND u.state='ready'
+ AND v.destination IN ('service','out','missing') AND v.job_id IS DISTINCT FROM $4::uuid
+ORDER BY u.id LIMIT 500
+`
+
+type PhysicalInputsParams struct {
+	BusinessID uuid.UUID   `json:"business_id"`
+	ID         uuid.UUID   `json:"id"`
+	Ids        []uuid.UUID `json:"ids"`
+	Excluded   uuid.UUID   `json:"excluded"`
+}
+
+type PhysicalInputsRow struct {
+	ID          uuid.UUID  `json:"id"`
+	ProductID   uuid.UUID  `json:"product_id"`
+	Revision    int64      `json:"revision"`
+	Destination string     `json:"destination"`
+	JobID       *uuid.UUID `json:"job_id"`
+	Name        string     `json:"name"`
+	FirstDay    string     `json:"first_day"`
+	LastDay     string     `json:"last_day"`
+	Today       string     `json:"today"`
+}
+
+func (q *Queries) PhysicalInputs(ctx context.Context, arg PhysicalInputsParams) ([]PhysicalInputsRow, error) {
+	rows, err := q.db.Query(ctx, physicalInputs,
+		arg.BusinessID,
+		arg.ID,
+		arg.Ids,
+		arg.Excluded,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PhysicalInputsRow{}
+	for rows.Next() {
+		var i PhysicalInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProductID,
+			&i.Revision,
+			&i.Destination,
+			&i.JobID,
+			&i.Name,
+			&i.FirstDay,
+			&i.LastDay,
+			&i.Today,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pickDetails = `-- name: PickDetails :many

@@ -38,7 +38,7 @@ SELECT $1,a.id,a.product_id,jsonb_array_elements_text(i.picks)::uuid FROM added 
 
 -- name: LockTypes :many
 SELECT id FROM products WHERE business_id=$1 AND id=ANY(sqlc.arg(ids)::uuid[])
-ORDER BY id LIMIT 200 FOR UPDATE;
+ORDER BY id LIMIT 1001 FOR UPDATE;
 
 -- name: PickDetails :many
 SELECT id,product_id,number,state FROM units WHERE business_id=$1 AND id=ANY(sqlc.arg(ids)::uuid[])
@@ -69,7 +69,28 @@ WITH limits AS (
  JOIN limits x ON x.pid=l.product_id
  WHERE j.business_id=sqlc.arg(business_id) AND j.id<>sqlc.arg(excluded)::uuid AND j.state='confirmed'
  AND j.first_day<=sqlc.arg(last_day)::text::date AND j.last_day>=sqlc.arg(first_day)::text::date
+), physical AS (
+ SELECT u.product_id AS pid,u.number,u.id AS uid,v.job_id AS jid,
+ CASE WHEN v.destination='out' AND j.last_day<today.d THEN 'overdue' ELSE v.destination END AS reason,
+ greatest(today.d,sqlc.arg(first_day)::text::date) AS lo,
+ CASE WHEN v.destination='out' AND j.last_day>=today.d THEN least(j.last_day,sqlc.arg(last_day)::text::date)
+ ELSE sqlc.arg(last_day)::text::date END AS hi,
+ row_number() OVER (PARTITION BY u.product_id,v.job_id ORDER BY u.id) AS ordinal
+ FROM last_moves v JOIN units u ON u.business_id=v.business_id AND u.id=v.unit_id
+ JOIN limits x ON x.pid=u.product_id
+ LEFT JOIN jobs j ON j.business_id=v.business_id AND j.id=v.job_id
+ CROSS JOIN (SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS d) today
+ WHERE v.business_id=sqlc.arg(business_id) AND u.state='ready' AND v.destination IN ('out','missing','service')
+ AND v.job_id IS DISTINCT FROM sqlc.arg(excluded)::uuid
+), uncovered AS (
+ SELECT p.pid,p.jid,p.lo,least(p.hi,b.lo-1) AS hi
+ FROM physical p LEFT JOIN bookings b ON b.pid=p.pid AND b.jid=p.jid AND p.ordinal<=b.quantity
+ UNION ALL
+ SELECT p.pid,p.jid,greatest(p.lo,b.hi+1),p.hi
+ FROM physical p JOIN bookings b ON b.pid=p.pid AND b.jid=p.jid AND p.ordinal<=b.quantity
 ), tracks AS (
+ SELECT pid,jid,lo,hi,1 AS quantity,0 AS num,'shortage'::text AS kind FROM uncovered WHERE lo<=hi
+ UNION ALL
  SELECT b.pid,b.jid,b.lo,b.hi,b.quantity,0 AS num,'shortage'::text AS kind FROM bookings b
  UNION ALL
  SELECT x.pid,NULL::uuid,sqlc.arg(first_day)::text::date,sqlc.arg(last_day)::text::date,0,0,'shortage' FROM limits x
@@ -98,7 +119,7 @@ WITH limits AS (
  min(d) FILTER (WHERE excess>0) OVER (PARTITION BY pid,num,kind ORDER BY d DESC) AS next_issue
  FROM levels
 ), contributors AS (
- SELECT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
+ SELECT DISTINCT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
  FROM tracks b JOIN intervals i ON i.pid=b.pid AND i.num=b.num AND i.kind=b.kind AND i.d=b.lo
  WHERE i.next_issue<=b.hi AND b.jid IS NOT NULL
 ), conflicts AS (
@@ -106,6 +127,11 @@ WITH limits AS (
  concat(i.pid,'/',i.kind,'/',i.num,'/',i.d,'/',c.jid) AS marker
  FROM intervals i LEFT JOIN contributors c USING(pid,num,kind,d)
  WHERE i.excess>0
+ UNION ALL
+ SELECT p.pid,p.number,p.reason,p.lo,p.hi,0,p.jid,
+ concat(p.pid,'/',p.reason,'/',p.number,'/',p.lo,'/',p.jid)
+ FROM physical p WHERE p.lo<=p.hi AND (sqlc.arg(equipment)::boolean OR p.uid=ANY(sqlc.arg(picks)::uuid[])
+ OR EXISTS (SELECT FROM intervals i WHERE i.pid=p.pid AND i.num=0 AND i.excess>0 AND i.d<=p.hi AND i.until_day>=p.lo))
 ), ranked AS (
  SELECT f.pid,f.num,f.kind,f.d,f.until_day,f.excess,f.jid,f.marker,
  row_number() OVER (PARTITION BY f.pid ORDER BY f.marker COLLATE "C") AS seq
@@ -121,3 +147,12 @@ SELECT a.pid::uuid AS product_id,a.peak::bigint AS peak,coalesce(r.num,0)::integ
 FROM peaks a LEFT JOIN ranked r ON r.pid=a.pid AND r.seq<=101
 LEFT JOIN jobs j ON j.business_id=sqlc.arg(business_id) AND j.id=r.jid
 ORDER BY a.pid,r.seq LIMIT 10100;
+
+-- name: PhysicalInputs :many
+SELECT u.id,u.product_id,v.revision,v.destination,v.job_id,coalesce(j.name,'')::text AS name,coalesce(j.first_day::text,'')::text AS first_day,coalesce(j.last_day::text,'')::text AS last_day,
+ (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS today
+FROM last_moves v JOIN units u ON u.business_id=v.business_id AND u.id=v.unit_id
+LEFT JOIN jobs j ON j.business_id=v.business_id AND j.id=v.job_id
+WHERE v.business_id=$1 AND u.id>$2 AND u.product_id=ANY(sqlc.arg(ids)::uuid[]) AND u.state='ready'
+ AND v.destination IN ('service','out','missing') AND v.job_id IS DISTINCT FROM sqlc.arg(excluded)::uuid
+ORDER BY u.id LIMIT 500;

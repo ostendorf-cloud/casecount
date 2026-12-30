@@ -296,6 +296,121 @@ func TestRouter(t *testing.T) {
 		}
 	}
 	showDraft := create(plan)
+	t.Run("physical handover", func(t *testing.T) {
+		var gear gen.Product
+		request("POST", products, `{"name":"Rig","tracking":"unit"}`, 200, "", &gear)
+		url := products + "/" + gear.Id.String()
+		request("POST", url+"/units", `{"quantity":3}`, 204, "", nil)
+		var all gen.UnitPage
+		request("GET", url+"/units", "", 200, "", &all)
+		box, rack, mixer := all.Items[0].Id, all.Items[1].Id, all.Items[2].Id
+		for id, kind := range map[uuid.UUID]string{box: "case", rack: "rack"} {
+			request("POST", root+"/containers", encode(map[string]any{"unit_id": id, "kind": kind}), 200, "", nil)
+		}
+		var shelf gen.Location
+		request("POST", root+"/locations", `{"name":"Shelf"}`, 200, "", &shelf)
+		positions := func(id uuid.UUID) []gen.Position {
+			var page gen.PositionPage
+			request("GET", root+"/positions?root="+id.String(), "", 200, "", &page)
+			return page.Items
+		}
+		move := func(a gen.MoveAction, id uuid.UUID, target *uuid.UUID) gen.Move {
+			m := gen.Move{Action: a, Units: []uuid.UUID{id}, ClientId: uuid.New(), ContainerId: target}
+			seen := map[uuid.UUID]bool{}
+			for _, u := range positions(id) {
+				seen[u.Id] = true
+				m.Expected = append(m.Expected, gen.Expectation{Id: u.Id, Version: u.Version})
+			}
+			if target != nil && !seen[*target] {
+				for _, u := range positions(*target) {
+					if u.Id == *target {
+						m.Expected = append(m.Expected, gen.Expectation{Id: u.Id, Version: u.Version})
+					}
+				}
+			}
+			return m
+		}
+		send := func(m gen.Move, code string) gen.Receipt {
+			var result gen.Receipt
+			if code == "" {
+				request("POST", root+"/movements", encode(m), 200, "", &result)
+			} else {
+				request("POST", root+"/movements", encode(m), 409, code, nil)
+			}
+			return result
+		}
+		stale := move("service", box, nil)
+		send(move("pack", mixer, &rack), "")
+		send(move("pack", rack, &box), "")
+		send(stale, "stale_move")
+		send(move("pack", box, &rack), "invalid_move")
+		place := move("place", box, nil)
+		place.LocationId = &shelf.Id
+		place.Units = append(place.Units, mixer)
+		send(place, "")
+		if rows := positions(box); len(rows) != 3 || len(rows[2].Parents) != 2 || *rows[2].LocationId != shelf.Id {
+			t.Fatalf("nested placement %+v", rows)
+		}
+		job := save(create(gen.Plan{Name: "Rig", State: "draft", FirstDay: start, LastDay: end, Lines: []gen.PackingLine{{ProductId: gear.Id, Quantity: 1, Packed: new(false), Picks: []uuid.UUID{mixer}}}}), "confirmed", nil)
+		hand := func(a gen.MoveAction, id uuid.UUID) gen.Move {
+			m := move(a, id, nil)
+			m.JobId = &job.Id
+			m.JobVersion = job.Review.Plan.Version
+			return m
+		}
+		check := func(day string, want int64) {
+			var figures gen.Figures
+			request("POST", root+"/availability", encode(gen.Period{FirstDay: day, LastDay: day, Products: []uuid.UUID{gear.Id}}), 200, "", &figures)
+			if figures.Items[0].Free != want {
+				t.Fatalf("on %s wanted %d got %+v", day, want, figures)
+			}
+		}
+		checkout := hand("checkout", box)
+		send(checkout, "stale_move")
+		checkout.Extras = &[]uuid.UUID{rack, mixer}
+		receipt := send(checkout, "")
+		if send(checkout, "") != receipt {
+			t.Fatal("different receipt")
+		}
+		check(start, 0)
+		check(time.Now().UTC().Format(time.DateOnly), 0)
+		check("2099-01-03", 3)
+		changed := checkout
+		changed.Action = "return"
+		send(changed, "reused_id")
+		send(hand("checkout", box), "invalid_move")
+		request("PATCH", root+"/units/"+mixer.String(), `{"state":"retired"}`, 409, "invalid_move", nil)
+		cancel := job.Review.Plan
+		cancel.State = "canceled"
+		request("PATCH", jobs+"/"+job.Id.String(), encode(gen.Submission{Plan: cancel}), 409, "outstanding", nil)
+		request("POST", url+"/archive", "", 204, "", nil)
+		back := hand("return", box)
+		back.Exceptions = &[]gen.Exception{{Id: rack, Outcome: "defective"}, {Id: mixer, Outcome: "missing"}}
+		send(back, "")
+		check(start, 1)
+		check("2099-01-03", 1)
+		var left gen.PositionPage
+		request("GET", jobs+"/"+job.Id.String()+"/handover", "", 200, "", &left)
+		if len(left.Items) != 1 || left.Items[0].ParentId != nil || left.Items[0].Destination != "missing" {
+			t.Fatalf("missing child %+v", left)
+		}
+		send(hand("return", mixer), "")
+		if receipt != send(checkout, "") {
+			t.Fatal("late replay")
+		}
+		check("2099-01-03", 2)
+		send(move("service", mixer, nil), "")
+		check("2099-01-03", 1)
+		send(move("restore", mixer, nil), "")
+		check("2099-01-03", 2)
+		send(move("sold", mixer, nil), "")
+		request("PATCH", root+"/units/"+mixer.String(), `{"state":"ready"}`, 409, "invalid_move", nil)
+		var history gen.EventPage
+		request("GET", root+"/units/"+mixer.String()+"/history", "", 200, "", &history)
+		if len(history.Items) != 9 {
+			t.Fatalf("history %+v", history)
+		}
+	})
 	confirm := showDraft.Review.Plan
 	confirm.State = "confirmed"
 	firstPath := jobs + "/" + showDraft.Id.String()
