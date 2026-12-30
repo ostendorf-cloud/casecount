@@ -296,6 +296,67 @@ func TestRouter(t *testing.T) {
 		}
 	}
 	showDraft := create(plan)
+	t.Run("paged service conflicts", func(t *testing.T) {
+		var equipment gen.Product
+		request("POST", products, `{"name":"Lights","tracking":"unit"}`, 200, "", &equipment)
+		path := products + "/" + equipment.Id.String() + "/units"
+		request("POST", path, `{"quantity":100}`, 204, "", nil)
+		request("POST", path, `{"quantity":1}`, 204, "", nil)
+		var page gen.UnitPage
+		request("GET", path+"?limit=100", "", 200, "", &page)
+		service := gen.Move{Action: "service", ClientId: uuid.New()}
+		for _, u := range page.Items {
+			service.Units = append(service.Units, u.Id)
+			service.Expected = append(service.Expected, gen.Expectation{Id: u.Id, Version: "0:ready:"})
+		}
+		request("POST", root+"/movements", encode(service), 200, "", nil)
+		proposal := gen.Plan{Name: "Light show", State: "draft", FirstDay: start, LastDay: end, Lines: []gen.PackingLine{{ProductId: equipment.Id, Quantity: 2, Packed: new(false), Picks: []uuid.UUID{}}}}
+		j := create(proposal)
+		first := warn(j, nil)
+		item := first.Availability[0]
+		if item.NextCursor == nil || item.Free != 1 || len(item.Issues) != 100 || item.Issues[0].Kind != "service" {
+			t.Fatal("missing service page")
+		}
+		var next gen.Review
+		request("POST", jobs+"/"+j.Id.String()+"/preview?cursor="+url.QueryEscape(*item.NextCursor), encode(first.Plan), 200, "", &next)
+		if *next.Digest != *first.Digest || next.Availability[0].Issues[0].Kind != "shortage" {
+			t.Fatal("missing continuation")
+		}
+		request("GET", path+"?cursor="+page.Items[99].Id.String(), "", 200, "", &page)
+		last := page.Items[0].Id
+		service.ClientId = uuid.New()
+		service.Units = []uuid.UUID{last}
+		service.Expected = []gen.Expectation{{Id: last, Version: "0:ready:"}}
+		request("POST", root+"/movements", encode(service), 200, "", nil)
+		current := warn(j, first.Digest)
+		if *first.Digest == *current.Digest {
+			t.Fatal("stale physical review")
+		}
+		save(j, "confirmed", current.Digest)
+	})
+	type response struct {
+		status int
+		data   []byte
+		err    error
+	}
+	race := func(method, url, body string, ch chan response) {
+		req, err := http.NewRequestWithContext(t.Context(), method, base+url, strings.NewReader(body))
+		if err != nil {
+			ch <- response{err: err}
+			return
+		}
+		req.Header.Set("Origin", base)
+		req.Header.Set("X-CSRF-Token", csrf)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			ch <- response{err: err}
+			return
+		}
+		defer func() { _ = res.Body.Close() }()
+		data, err := io.ReadAll(res.Body)
+		ch <- response{res.StatusCode, data, err}
+	}
 	t.Run("physical handover", func(t *testing.T) {
 		var gear gen.Product
 		request("POST", products, `{"name":"Rig","tracking":"unit"}`, 200, "", &gear)
@@ -339,6 +400,32 @@ func TestRouter(t *testing.T) {
 			}
 			return result
 		}
+		compete := func(a, b gen.Move, second int) {
+			t.Helper()
+			ch := make(chan response, 2)
+			go race("POST", root+"/movements", encode(a), ch)
+			go race("POST", root+"/movements", encode(b), ch)
+			x, y := <-ch, <-ch
+			must(t, x.err)
+			must(t, y.err)
+			if x.status > y.status {
+				x, y = y, x
+			}
+			if x.status != 200 || y.status != second || (second == 200 && string(x.data) != string(y.data)) {
+				t.Fatalf("concurrent movements %d %d", x.status, y.status)
+			}
+		}
+		if initial := positions(box)[0]; initial.Destination != "warehouse" || initial.Revision != 0 {
+			t.Fatal("unexpected initial position")
+		}
+		compete(move("pack", box, &rack), move("pack", rack, &box), 409)
+		for _, id := range []uuid.UUID{box, rack} {
+			for _, u := range positions(id) {
+				if u.Id == id && u.ParentId != nil {
+					send(move("unpack", id, nil), "")
+				}
+			}
+		}
 		stale := move("service", box, nil)
 		send(move("pack", mixer, &rack), "")
 		send(move("pack", rack, &box), "")
@@ -368,6 +455,7 @@ func TestRouter(t *testing.T) {
 		checkout := hand("checkout", box)
 		send(checkout, "stale_move")
 		checkout.Extras = &[]uuid.UUID{rack, mixer}
+		compete(checkout, checkout, 200)
 		receipt := send(checkout, "")
 		if send(checkout, "") != receipt {
 			t.Fatal("different receipt")
@@ -403,11 +491,30 @@ func TestRouter(t *testing.T) {
 		check("2099-01-03", 1)
 		send(move("restore", mixer, nil), "")
 		check("2099-01-03", 2)
-		send(move("sold", mixer, nil), "")
+		request("POST", url+"/restore", "", 204, "", nil)
+		past := gen.Plan{Name: "Yesterday", State: "draft", FirstDay: "2020-01-01", LastDay: "2020-01-01", Lines: []gen.PackingLine{{ProductId: gear.Id, Quantity: 1, Packed: new(false), Picks: []uuid.UUID{}}}}
+		job = save(create(past), "confirmed", nil)
+		compete(hand("checkout", mixer), hand("checkout", mixer), 409)
+		check(time.Now().UTC().Format(time.DateOnly), 1)
+		absent := hand("return", mixer)
+		absent.Exceptions = &[]gen.Exception{{Id: mixer, Outcome: "missing"}}
+		send(absent, "")
+		send(hand("lost", mixer), "")
+		check(time.Now().UTC().Format(time.DateOnly), 1)
+		_, err := cluster.Owner.Exec(t.Context(), `ALTER TABLE movement_units ADD CONSTRAINT test_rollback CHECK (destination<>'sold' OR unit_id<>'`+rack.String()+`')`)
+		must(t, err)
+		sale := move("sold", box, nil)
+		request("POST", root+"/movements", encode(sale), 500, "internal_error", nil)
+		if positions(box)[0].State != "ready" {
+			t.Fatal("partial sale")
+		}
+		_, err = cluster.Owner.Exec(t.Context(), "ALTER TABLE movement_units DROP CONSTRAINT test_rollback")
+		must(t, err)
+		send(sale, "")
 		request("PATCH", root+"/units/"+mixer.String(), `{"state":"ready"}`, 409, "invalid_move", nil)
 		var history gen.EventPage
 		request("GET", root+"/units/"+mixer.String()+"/history", "", 200, "", &history)
-		if len(history.Items) != 9 {
+		if len(history.Items) != 11 {
 			t.Fatalf("history %+v", history)
 		}
 	})
@@ -518,29 +625,6 @@ func TestRouter(t *testing.T) {
 	first := create(plan)
 	plan.Name = "Rival"
 	rival := create(plan)
-	type response struct {
-		status int
-		data   []byte
-		err    error
-	}
-	race := func(method, url, body string, ch chan response) {
-		req, err := http.NewRequestWithContext(t.Context(), method, base+url, strings.NewReader(body))
-		if err != nil {
-			ch <- response{err: err}
-			return
-		}
-		req.Header.Set("Origin", base)
-		req.Header.Set("X-CSRF-Token", csrf)
-		req.Header.Set("Content-Type", "application/json")
-		res, err := client.Do(req)
-		if err != nil {
-			ch <- response{err: err}
-			return
-		}
-		defer func() { _ = res.Body.Close() }()
-		data, err := io.ReadAll(res.Body)
-		ch <- response{res.StatusCode, data, err}
-	}
 	ch := make(chan response, 2)
 	submit := func(job gen.Job) {
 		job.Review.Plan.State = "confirmed"
