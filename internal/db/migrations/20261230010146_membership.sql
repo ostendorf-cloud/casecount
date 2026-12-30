@@ -37,6 +37,11 @@ ALTER TABLE businesses VALIDATE CONSTRAINT pending_setup;
 ALTER TABLE stock_changes VALIDATE CONSTRAINT stock_changes_created_by_fkey;
 
 -- +goose Down
+DROP FUNCTION IF EXISTS public.recipient(uuid,text),public.grant_invitation(uuid,uuid,uuid,text,uuid),
+ public.pending(text),public.sign_in(uuid,text,text),public.initialize_owner(text),
+ public.can_delete(uuid), public.cleanup_account(uuid),public.members(uuid,uuid),
+ public.change_membership(uuid,uuid,text),public.is_owner(uuid),public.last_owner(uuid,uuid),public.active_user();
+GRANT EXECUTE ON FUNCTION public.admit(uuid,text,text) TO casecount_app;
 CREATE SCHEMA membership_saved;
 REVOKE ALL ON SCHEMA membership_saved FROM PUBLIC,casecount_app,casecount_accounts;
 CREATE TABLE membership_saved.roles AS SELECT id,business_id,user_id,role FROM business_members;

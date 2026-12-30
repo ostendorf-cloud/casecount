@@ -44,7 +44,11 @@ func (s server) ListInvitations(w http.ResponseWriter, r *http.Request, b uuid.U
 		}
 		items := make([]any, 0, len(result.Items))
 		for _, i := range result.Items {
-			items = append(items, map[string]any{"id": i.Id, "role": i.Purpose, "email": i.Email, "expires_at": i.ExpiresAt})
+			item := map[string]any{"id": i.Id, "role": i.Purpose, "expires_at": i.ExpiresAt}
+			if i.Email != nil {
+				item["email"] = *i.Email
+			}
+			items = append(items, item)
 		}
 		out := map[string]any{"items": items}
 		if result.NextCursor != "" {

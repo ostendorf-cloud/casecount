@@ -23,11 +23,12 @@ import (
 	"github.com/ostendorf-cloud/casecount/internal/oidcstub"
 )
 
-func TestMembership(t *testing.T) {
+func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.Stub, dbtest.Cluster, *auth.Service) {
+	t.Helper()
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	base := "https://" + srv.Listener.Addr().String()
-	cfg := config.Config{Public: base, Hosts: []string{srv.Listener.Addr().String()}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	cfg := config.Config{Provider: "Crew ID", Public: base, Hosts: []string{srv.Listener.Addr().String()}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{base + "/v1/auth/callback", base + "/v1/oidc/crew/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewTLSServer(stub.Handler())
@@ -37,9 +38,28 @@ func TestMembership(t *testing.T) {
 	service, e := auth.New(oidc.ClientContext(t.Context(), provider.Client()), cfg, c.App, c.Accounts)
 	must(t, e)
 	srv.Config.BaseContext = func(net.Listener) context.Context { return oidc.ClientContext(t.Context(), provider.Client()) }
-	srv.Config.Handler = httpserver.New(cfg, c.App, c.Accounts, service)
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", httpserver.New(cfg, c.App, c.Accounts, service))
+	mux.Handle("/", site)
+	mux.HandleFunc("POST /fixture/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		values := claims()
+		if name != "crew" {
+			values["name"] = name
+			values["sub"] = name
+			values["email"] = name + "@example.org"
+		}
+		stub.SetClaims(values)
+		w.WriteHeader(204)
+	})
+	srv.Config.Handler = mux
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
+	return srv, stub, c, service
+}
+func TestMembership(t *testing.T) {
+	srv, stub, c, service := tlsFixture(t, http.NotFoundHandler())
+	base := srv.URL
 	client := srv.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	owner, e := cookiejar.New(nil)
@@ -151,9 +171,53 @@ func TestMembership(t *testing.T) {
 	}
 	call("POST", "/v1/invitation/accept", `{"confirm":true}`, 204, nil)
 	call("GET", business+"/products", "", 200, nil)
+	client.Jar = owner
+	call("PATCH", target, `{"role":"owner"}`, 204, nil)
+	first := business + "/members/" + me.Id.String()
+	result := make(chan int, 2)
+	for endpoint, jar := range map[string]http.CookieJar{first: owner, target: guest} {
+		req, err := http.NewRequestWithContext(t.Context(), "PATCH", base+endpoint, strings.NewReader(`{"role":"office"}`))
+		must(t, err)
+		req.Header.Set("Origin", base)
+		req.Header.Set("Content-Type", "application/json")
+		for _, cookie := range jar.Cookies(origin) {
+			if cookie.Name == "__Host-csrf" {
+				req.Header.Set("X-CSRF-Token", cookie.Value)
+			}
+		}
+		go func() {
+			actor := http.Client{Transport: client.Transport, Jar: jar}
+			response, err := actor.Do(req)
+			if err != nil {
+				result <- 0
+				return
+			}
+			_ = response.Body.Close()
+			result <- response.StatusCode
+		}()
+	}
+	a, z := <-result, <-result
+	if (a != 204 || z != 409) && (a != 409 || z != 204) {
+		t.Fatalf("concurrent demotions %d %d", a, z)
+	}
+	call("GET", "/v1/me", "", 200, &me)
+	if me.Businesses[0].Role == "owner" {
+		call("PATCH", target, `{"role":"owner"}`, 204, nil)
+	} else {
+		client.Jar = guest
+		call("PATCH", first, `{"role":"owner"}`, 204, nil)
+	}
+	client.Jar = guest
+	values["auth_time"] = 0
+	stub.SetClaims(values)
+	follow(start("/v1/account/deletion/start", ""), 401)
+	delete(values, "auth_time")
+	stub.SetClaims(values)
 	follow(start("/v1/account/deletion/start", ""), 303)
 	call("POST", "/v1/account/deletion/confirm", `{"confirm":true}`, 204, nil)
 	call("GET", "/v1/me", "", 401, nil)
+	client.Jar = owner
+	call("POST", business+"/leave", "", 409, nil)
 	must(t, service.Cleanup(t.Context()))
 	must(t, service.Cleanup(t.Context()))
 	var count int

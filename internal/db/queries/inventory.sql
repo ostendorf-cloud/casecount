@@ -9,7 +9,7 @@ SELECT sign_in(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_n
 SELECT b.id,b.name,m.role FROM businesses b JOIN business_members m ON m.business_id=b.id ORDER BY b.id LIMIT 100;
 
 -- name: Business :one
-SELECT role FROM business_members WHERE business_id=$1;
+SELECT role FROM business_members WHERE business_id=$1 AND public.active_user();
 
 -- name: LockBusiness :one
 SELECT id FROM businesses WHERE id=$1 FOR UPDATE;

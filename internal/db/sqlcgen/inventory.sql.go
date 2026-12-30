@@ -66,7 +66,7 @@ func (q *Queries) Archive(ctx context.Context, arg ArchiveParams) error {
 }
 
 const business = `-- name: Business :one
-SELECT role FROM business_members WHERE business_id=$1
+SELECT role FROM business_members WHERE business_id=$1 AND public.active_user()
 `
 
 func (q *Queries) Business(ctx context.Context, businessID uuid.UUID) (string, error) {

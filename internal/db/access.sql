@@ -75,9 +75,9 @@ GRANT EXECUTE ON FUNCTION public.pending(text),public.sign_in(uuid,text,text) TO
 
 CREATE OR REPLACE FUNCTION public.initialize_owner(address text) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE b public.businesses; person uuid;
+DECLARE b record; person uuid;
 BEGIN
- SELECT * INTO STRICT b FROM public.businesses FOR UPDATE;
+ SELECT id,owner_initialized INTO STRICT b FROM public.businesses FOR UPDATE;
  IF b.owner_initialized THEN RETURN; END IF;
  IF address IS NULL OR address='' THEN RAISE EXCEPTION 'missing owner'; END IF;
  person:=(SELECT u.id FROM public.users u JOIN public.business_members m ON m.user_id=u.id
@@ -186,3 +186,11 @@ END $$;
 REVOKE ALL ON FUNCTION public.recipient(uuid,text),public.grant_invitation(uuid,uuid,uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.recipient(uuid,text) TO casecount_app;
 GRANT EXECUTE ON FUNCTION public.grant_invitation(uuid,uuid,uuid,text,uuid) TO casecount_accounts;
+
+CREATE OR REPLACE FUNCTION public.active_user() RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT EXISTS(SELECT FROM accounts_go.accounts
+ WHERE id=nullif(current_setting('app.user_id',true),'')::uuid AND deleted_at IS NULL)
+$$;
+REVOKE ALL ON FUNCTION public.active_user() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.active_user() TO casecount_app;
