@@ -426,10 +426,13 @@ func TestRouter(t *testing.T) {
 				}
 			}
 		}
+		request("PATCH", root+"/units/"+box.String(), `{"state":"retired"}`, 204, "", nil)
+		request("PATCH", root+"/units/"+box.String(), `{"state":"ready"}`, 204, "", nil)
 		stale := move("service", box, nil)
 		send(move("pack", mixer, &rack), "")
 		send(move("pack", rack, &box), "")
 		send(stale, "stale_move")
+		request("PATCH", root+"/units/"+box.String(), `{"state":"retired"}`, 409, "invalid_move", nil)
 		send(move("pack", box, &rack), "invalid_move")
 		place := move("place", box, nil)
 		place.LocationId = &shelf.Id
@@ -511,6 +514,7 @@ func TestRouter(t *testing.T) {
 		_, err = cluster.Owner.Exec(t.Context(), "ALTER TABLE movement_units DROP CONSTRAINT test_rollback")
 		must(t, err)
 		send(sale, "")
+		request("PATCH", root+"/units/"+box.String(), `{"state":"retired","note":"Sold"}`, 200, "", nil)
 		request("PATCH", root+"/units/"+mixer.String(), `{"state":"ready"}`, 409, "invalid_move", nil)
 		var history gen.EventPage
 		request("GET", root+"/units/"+mixer.String()+"/history", "", 200, "", &history)

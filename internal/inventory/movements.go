@@ -199,10 +199,7 @@ func expand(m gen.Move, rows []q.PositionsRow, remaining map[uuid.UUID]int32) ([
 			if exceptions[u.ID] == "defective" {
 				v.Outcome = "defective"
 			}
-			if exceptions[u.ID] == "missing" || slices.ContainsFunc(u.Parents, func(id uuid.UUID) bool { return members[id] && exceptions[id] == "missing" }) {
-				if v.Outcome == "defective" {
-					return nil, ErrMove
-				}
+			if exceptions[u.ID] == "missing" {
 				v.Destination = "missing"
 				v.Outcome = "missing"
 				v.LocationID = nil

@@ -17,6 +17,13 @@ func (s server) MoveUnits(w http.ResponseWriter, r *http.Request, b uuid.UUID) {
 			return nil, errInvalid
 		}
 		id, e := inventory.Move(r.Context(), tx, b, person(r).ID, m)
+		if e != nil {
+			base := "/v1/businesses/" + b.String()
+			w.Header().Add("Link", "<"+base+"/positions>; rel=collection")
+			if m.JobId != nil {
+				w.Header().Add("Link", "<"+base+"/jobs/"+m.JobId.String()+">; rel=related")
+			}
+		}
 		return gen.Receipt{Id: id}, e
 	})
 }
