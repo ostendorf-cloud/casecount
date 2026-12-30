@@ -2,7 +2,13 @@
 package db_test
 
 import (
+	"bytes"
+	"os"
+	"os/exec"
 	"testing"
+
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/casecount/internal/db"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
@@ -10,7 +16,19 @@ import (
 
 func TestMembershipMigration(t *testing.T) {
 	t.Parallel()
-	c := dbtest.New(t)
+	c := dbtest.Empty(t)
+	conn := stdlib.OpenDBFromPool(c.Owner)
+	defer func() { _ = conn.Close() }()
+	previous, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = previous.UpTo(t.Context(), 20261229192000); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Accounts().Migrate(t.Context(), c.Owner); err != nil {
+		t.Fatal(err)
+	}
 	ctx := t.Context()
 	migrate := func(down bool) {
 		t.Helper()
@@ -18,7 +36,7 @@ func TestMembershipMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec := func(sql string) {
+	execute := func(sql string) {
 		t.Helper()
 		if _, err := c.Owner.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
@@ -31,15 +49,33 @@ func TestMembershipMigration(t *testing.T) {
 			t.Fatalf("%s: %v, %v", sql, ok, err)
 		}
 	}
-	migrate(true)
-	exec(`INSERT INTO users(name,email) VALUES('Author','author@example.org'),('Crew','crew@example.org');
+	check("SELECT to_regnamespace('membership_saved') IS NULL")
+	execute(`INSERT INTO businesses(name) VALUES('Demo');
+ INSERT INTO users(name,email) VALUES('Author','author@example.org'),('Crew','crew@example.org');
  INSERT INTO business_members(business_id,user_id) SELECT b.id,u.id FROM businesses b CROSS JOIN users u;
  INSERT INTO products(business_id,name,tracking,manufacturer,category,description) SELECT id,'Cable','count','','','' FROM businesses;
  INSERT INTO stock_changes(business_id,product_id,created_by,delta,reason,note)
  SELECT p.business_id,p.id,u.id,5,'purchase','Batch' FROM products p CROSS JOIN users u WHERE u.name='Author'`)
 	migrate(false)
-	check("SELECT count(*)=2 AND bool_and(role='warehouse') FROM business_members")
-	exec(`DELETE FROM business_members WHERE user_id IN (SELECT id FROM users WHERE name='Author');
+	check("SELECT count(*)=2 AND bool_and(m.role=CASE WHEN u.name='Crew' THEN 'owner' ELSE 'warehouse' END) FROM business_members m JOIN users u ON u.id=m.user_id")
+	check("SELECT owner_initialized AND pending_owner IS NULL FROM businesses")
+	check("SELECT u.name='Author' AND s.delta=5 FROM stock_changes s JOIN users u ON u.id=s.created_by")
+	snapshot := func() []byte {
+		t.Helper()
+		cfg := c.Owner.Config().ConnConfig
+		out, err := exec.CommandContext(ctx, "pg_dump", "-h", cfg.Host, "-U", cfg.User, "-d", cfg.Database, "--schema=public", "--exclude-table=public.goose_db_version", "--restrict-key=fixture").CombinedOutput()
+		if err != nil {
+			t.Fatalf("pg_dump: %v %s", err, out)
+		}
+		return out
+	}
+	before := snapshot()
+	migrate(true)
+	migrate(false)
+	if !bytes.Equal(before, snapshot()) {
+		t.Fatal("schema, grants or data changed on round trip")
+	}
+	execute(`DELETE FROM business_members WHERE user_id IN (SELECT id FROM users WHERE name='Author');
  DELETE FROM users WHERE name='Author';
  UPDATE business_members SET role='office';
  UPDATE businesses SET owner_initialized=true,pending_owner='owner@example.org'`)
@@ -58,19 +94,19 @@ func TestUpgradeOwner(t *testing.T) {
 	t.Parallel()
 	c := dbtest.New(t)
 	ctx := t.Context()
-	exec := func(stmt string) {
+	execute := func(stmt string) {
 		t.Helper()
 		if _, err := c.Owner.Exec(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE businesses SET owner_initialized=false,pending_owner=NULL;
+	execute(`UPDATE businesses SET owner_initialized=false,pending_owner=NULL;
  INSERT INTO users(email,name) VALUES ('Crew@example.org','First'),('crew@example.org','Second');
  INSERT INTO business_members(business_id,user_id) SELECT b.id,u.id FROM businesses b CROSS JOIN users u`)
 	if _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); err == nil {
 		t.Fatal("ambiguous owner accepted")
 	}
-	exec("UPDATE users SET email='other@example.org' WHERE name='Second'")
+	execute("UPDATE users SET email='other@example.org' WHERE name='Second'")
 	ch := make(chan error, 2)
 	for range 2 {
 		go func() { _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); ch <- err }()
@@ -80,12 +116,12 @@ func TestUpgradeOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("SELECT initialize_owner('other@example.org')")
+	execute("SELECT initialize_owner('other@example.org')")
 	var ok bool
 	if err := c.Owner.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(m.role=CASE WHEN u.name='First' THEN 'owner' ELSE 'warehouse' END) FROM business_members m JOIN users u ON u.id=m.user_id`).Scan(&ok); err != nil || !ok {
 		t.Fatalf("owner changed: %v", err)
 	}
-	exec("INSERT INTO businesses(name) VALUES('Other')")
+	execute("INSERT INTO businesses(name) VALUES('Other')")
 	if _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); err == nil {
 		t.Fatal("ambiguous business accepted")
 	}

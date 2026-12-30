@@ -16,7 +16,7 @@ import (
 
 type Cluster struct{ Owner, App, Accounts *pgxpool.Pool }
 
-func New(t *testing.T) Cluster {
+func Empty(t *testing.T) Cluster {
 	t.Helper()
 	dir, e := os.MkdirTemp("", "ccpg-")
 	if e != nil {
@@ -53,12 +53,17 @@ func New(t *testing.T) Cluster {
 	if _, e = open("postgres", "casecount").Exec(ctx, string(roles)); e != nil {
 		t.Fatal(e)
 	}
-	c := Cluster{open("casecount_migrate", "casecount"), open("casecount_app", "casecount"), open("casecount_accounts", "casecount")}
-	if e = db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false); e != nil {
+	return Cluster{open("casecount_migrate", "casecount"), open("casecount_app", "casecount"), open("casecount_accounts", "casecount")}
+}
+func New(t *testing.T) Cluster {
+	t.Helper()
+	c := Empty(t)
+	ctx := t.Context()
+	if e := db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false); e != nil {
 		t.Fatal(e)
 	}
 	for role, p := range map[string]*pgxpool.Pool{"casecount_app": c.App, "casecount_accounts": c.Accounts} {
-		if e = db.CheckRole(ctx, p, role); e != nil {
+		if e := db.CheckRole(ctx, p, role); e != nil {
 			t.Fatal(e)
 		}
 	}
