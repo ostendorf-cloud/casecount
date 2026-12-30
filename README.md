@@ -55,6 +55,8 @@ Use a private development machine with mise and Podman Compose. For Docker Compo
 
 In **Account and team**, an owner can create a seven-day, single-use invitation. Send the link privately to the person whose verified email you entered. To try the demo, invite `warehouse@example.org` and visit <https://127.0.0.1:8081/demo/warehouse> in another browser profile before opening the link there. Use <https://127.0.0.1:8081/demo/crew> to switch back.
 
+Owners and office staff can [prepare job quotes](docs/02.guides/4.jobs.md) from saved packing lists. Set a daily rate on each rental type. Without a connection, contacts and quotes stay local. For draft handover, configure the [API connection](docs/04.reference/2.settings.md) to Solobill v0.7.0 or later. Each confirmed job can create one draft. Review, number and issue it in Solobill.
+
 Owners manage all actions. Office plans jobs. Warehouse maintains equipment and packs jobs. Read only can view inventory and jobs. Appoint another owner before the last owner leaves or deletes their account. Removal ends business access even for signed-in people. Deletion disables the Casecount account and queues profile cleanup. Stock history, notes and provider accounts remain. Unaccepted addressed links remain usable until expiry or revocation.
 
 ## ⚙️ Settings
