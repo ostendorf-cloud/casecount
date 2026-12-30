@@ -9,6 +9,8 @@ const review = ref<Models['Quote']>()
 const settings = ref<Models['QuoteSettings']>()
 const discounts = ref<Record<string, Models['Discount'] | undefined>>({})
 const page = ref<Models['CustomerPage']>()
+const selected = ref<Models['Customer']>()
+const detail = ref('')
 const search = ref('')
 const form = ref<Models['CustomerInput']>({ name: '' })
 const editing = ref<string>()
@@ -28,27 +30,49 @@ async function run(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   error.value = ''
+  detail.value = ''
   try {
     await action()
   } catch (e) {
-    error.value = e instanceof Error && e.message === 'stale_job' ? 'quoteStale' : 'quoteFailed'
+    error.value = quoteError(e instanceof Error ? e.message : '')
+    if (
+      e instanceof Error &&
+      e.cause &&
+      typeof e.cause === 'object' &&
+      'detail' in e.cause &&
+      typeof e.cause.detail === 'string'
+    )
+      detail.value = e.cause.detail
   } finally {
     busy.value = false
   }
 }
 function display(v: Models['Quote']) {
   review.value = v
+  resetEditor()
+  selected.value = v.customer
   settings.value = JSON.parse(JSON.stringify(v.settings))
   discounts.value = Object.fromEntries(settings.value!.discounts.map((l) => [l.product_id, l.discount]))
 }
 async function list(cursor?: string) {
-  page.value = await api.customers(search.value || undefined, cursor)
+  const previous = page.value
+  const next = await api.customers(search.value || undefined, cursor)
+  if (previous && (previous.server !== next.server || previous.business_id !== next.business_id))
+    resetEditor()
+  page.value = next
   if (
     settings.value?.customer_id &&
     (settings.value.server !== page.value.server || settings.value.business_id !== page.value.business_id)
   ) {
     choose()
     error.value = 'reselect'
+  } else if (settings.value?.customer_id) {
+    if (!selected.value) {
+      choose()
+      error.value = 'quoteSource'
+    } else {
+      selected.value = next.items.find((c) => c.id === selected.value?.id) ?? selected.value
+    }
   }
 }
 function load() {
@@ -65,7 +89,13 @@ watch(
     if (open.value && version !== review.value?.settings.version) void load()
   },
 )
-function choose(id?: string) {
+function resetEditor() {
+  editing.value = undefined
+  form.value = { name: '' }
+}
+function choose(id?: string, contact?: Models['Customer']) {
+  resetEditor()
+  selected.value = contact ?? page.value?.items.find((c) => c.id === id)
   if (!settings.value) return
   Object.assign(settings.value, {
     customer_id: id,
@@ -75,11 +105,11 @@ function choose(id?: string) {
 }
 async function contact() {
   const result = await api.contact(form.value, editing.value)
-  editing.value = undefined
-  form.value = { name: '' }
+  resetEditor()
   search.value = ''
   await list()
-  choose(result.id)
+  if (!page.value?.server) choose(result.id, result)
+  else error.value = 'reselect'
 }
 function input() {
   const body = { ...settings.value! }
@@ -125,7 +155,9 @@ function editContact() {
 <template>
   <details class="no-print" @toggle="togglePanel">
     <summary>{{ t('quote') }}</summary>
-    <p v-if="error" role="alert">{{ t(error) }}</p>
+    <p v-if="error" role="alert">
+      {{ t(error) }} <span v-if="detail" lang="en">{{ detail }}</span>
+    </p>
     <UiButton :disabled="busy" @click="load">{{ t('refreshQuote') }}</UiButton>
     <fieldset v-if="review && settings" :disabled="busy">
       <legend>{{ review.subject }}</legend>
@@ -163,7 +195,7 @@ function editContact() {
                 v-if="settings.customer_id && !page.items.some((c) => c.id === settings?.customer_id)"
                 :value="settings.customer_id"
               >
-                {{ review.customer?.name || t('reselect') }}
+                {{ selected?.name || t('reselect') }}
               </option>
               <option v-for="c in page.items" :key="c.id" :value="c.id">{{ c.name }}</option>
             </select></label

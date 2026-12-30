@@ -269,6 +269,20 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(page.getByText(new RegExp(labels.netTotal + '.*Demo'))).toBeVisible()
     await check()
     await capture(page, locale, 'quote')
+    const picker = page.getByRole('combobox', { name: labels.customer, exact: true })
+    await label('customerName').fill('Stage')
+    await button('saveCustomer').click()
+    await expect(picker.locator('option:checked')).toHaveText('Stage')
+    await picker.selectOption({ label: 'Demo' })
+    await page.getByRole('button', { name: labels.edit, exact: true }).last().click()
+    await expect(label('customerName')).toHaveValue('Demo')
+    await picker.selectOption({ label: 'Stage' })
+    await expect(label('customerName')).toHaveValue('')
+    await label('customerSearch').fill('Demo')
+    await button('searchCustomers').click()
+    await expect(picker.locator('option:checked')).toHaveText('Stage')
+    await button('prepare').click()
+    await expect(page.getByText(new RegExp(labels.netTotal + '.*Stage'))).toBeVisible()
     await page.reload()
     await expect(page.getByRole('checkbox')).toBeChecked()
     await page.emulateMedia({ media: 'print' })
@@ -811,5 +825,40 @@ for (const locale of ['en-US', 'de-DE']) {
       /\/quotes\/[a-f0-9-]+$/,
     )
     await capture(page, locale, 'draft')
+    const picker = page.getByRole('combobox', { name: labels.customer, exact: true })
+    await page.route('**/customers*', async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      if (!route.request().url().includes('cursor=')) {
+        data.items.push({ id: '019b72cd-bdce-7541-8069-78490982a211', name: 'Stage' })
+        data.next_cursor = 'more'
+      }
+      await route.fulfill({ response, json: data })
+    })
+    await button('refreshQuote').click()
+    await picker.selectOption({ label: 'Stage' })
+    await button('next').last().click()
+    await expect(button('next').last()).toBeHidden()
+    await expect(picker.locator('option:checked')).toHaveText('Stage')
+    await page.route('**/quote', async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      delete data.customer
+      await route.fulfill({ response, json: data })
+    })
+    await button('refreshQuote').click()
+    await expect(page.getByText(labels.quoteSource)).toBeVisible()
+    await expect(picker).toHaveValue('')
+    await picker.selectOption({ label: 'Demo' })
+    await page.route('**/customers*', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/problem+json',
+        json: { status: 503, code: 'source_unavailable', detail: 'Customer service unavailable' },
+      }),
+    )
+    await button('refreshQuote').click()
+    await expect(page.locator('[role=alert] span[lang=en]')).toHaveText('Customer service unavailable')
+    await expect(page.getByRole('alert').filter({ hasText: labels.quoteSource })).toBeVisible()
   })
 }

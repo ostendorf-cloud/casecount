@@ -137,12 +137,47 @@ export function moneyText(cents: string, locale: string) {
     .map((part) => (part.type === 'fraction' ? cents.padStart(2, '0').slice(-2) : part.value))
     .join('')
 }
+export function quoteError(code: string) {
+  switch (code) {
+    case 'stale_job':
+      return 'quoteStale'
+    case 'source_unavailable':
+      return 'quoteSource'
+    case 'retry_unavailable':
+      return 'quoteRetry'
+    case 'invalid_request':
+    case 'invalid_quote':
+      return 'quoteInvalid'
+    case 'forbidden':
+      return 'quoteForbidden'
+    default:
+      return 'quoteFailed'
+  }
+}
 export function useQuotes(business_id: string, job_id: string) {
   const { $api } = useNuxtApp()
   const path = { business_id, job_id }
   const endpoint = '/v1/businesses/{business_id}/jobs/{job_id}/quote'
+  const quote = useQuery({
+    key: ['quote', business_id, job_id],
+    enabled: false,
+    gcTime: 0,
+    query: async () => unwrap(await $api.GET(endpoint, { params: { path } })),
+  })
+  const filters = ref<{ search?: string; cursor?: string }>({})
+  const customers = useQuery({
+    key: () => ['customers', business_id, filters.value.search ?? '', filters.value.cursor ?? ''],
+    enabled: false,
+    gcTime: 0,
+    query: async () =>
+      unwrap(
+        await $api.GET('/v1/businesses/{business_id}/customers', {
+          params: { path: { business_id }, query: filters.value },
+        }),
+      ),
+  })
   return {
-    get: async () => unwrap(await $api.GET(endpoint, { params: { path } })),
+    get: async () => (await quote.refetch(true)).data!,
     save: async (body: Models['QuoteSettings']) =>
       unwrap(await $api.POST(endpoint, { params: { path }, body })),
     send: async (body: Models['SendQuote']) =>
@@ -151,12 +186,11 @@ export function useQuotes(business_id: string, job_id: string) {
       ),
     retry: async () =>
       unwrap(await $api.POST('/v1/businesses/{business_id}/jobs/{job_id}/quote/retry', { params: { path } })),
-    customers: async (search?: string, cursor?: string) =>
-      unwrap(
-        await $api.GET('/v1/businesses/{business_id}/customers', {
-          params: { path, query: { search, cursor } },
-        }),
-      ),
+    customers: async (search?: string, cursor?: string) => {
+      filters.value = { search, cursor }
+      await nextTick()
+      return (await customers.refetch(true)).data!
+    },
     contact: async (body: Models['CustomerInput'], customer_id?: string) =>
       customer_id
         ? unwrap(

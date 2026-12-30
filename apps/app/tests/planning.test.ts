@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import {
   submission,
   moneyText,
+  quoteError,
   validDays,
   movementIntent,
   moveExtras,
@@ -58,4 +59,10 @@ test('movement limits count selections separately from expanded contents', () =>
 test('large quote totals keep their last cent', () => {
   expect(moneyText('10000000000000001', 'en-US')).toBe('€100,000,000,000,000.01')
   expect(moneyText('1', 'de-DE')).toContain('0,01')
+})
+
+test('quote problems distinguish lookup, replay and input failures', () => {
+  expect(quoteError('source_unavailable')).toBe('quoteSource')
+  expect(quoteError('retry_unavailable')).toBe('quoteRetry')
+  expect(quoteError('invalid_quote')).toBe('quoteInvalid')
 })

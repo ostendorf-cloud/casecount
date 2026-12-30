@@ -4,7 +4,7 @@ import type { Models } from '@casecount/api-client'
 export function unwrap<T>(result: { data?: T; error?: Models['Problem']; response: Response }): T {
   if (result.response.status === 401)
     location.replace('/' + (localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US') + '/sign-in')
-  if (!result.response.ok) throw new Error(result.error?.code || 'failed')
+  if (!result.response.ok) throw new Error(result.error?.code || 'failed', { cause: result.error })
   return result.data as T
 }
 export function useWarehouse() {
