@@ -297,6 +297,8 @@ tasks:
       - curl -fsS http://127.0.0.1:3200/en-US/privacy/ -o /dev/null
       - curl -fsS --cacert .tmp/tls/local.pem --retry 5 --retry-connrefused https://127.0.0.1:3000/config.json
       - curl -fsS --cacert .tmp/tls/local.pem https://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
+      - curl -fsS --cacert .tmp/tls/local.pem https://127.0.0.1:3000/en-US/join -o /dev/null
+      - test "$(curl -sS --cacert .tmp/tls/local.pem -o /dev/null -w '%{http_code}' https://127.0.0.1:3000/v1/oidc/crew/callback)" = 401
       - curl -fsSL http://127.0.0.1:3100/de-DE/guides/units -o /dev/null
 
   install:web:

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type Secret string
@@ -73,9 +74,16 @@ func Load(migrate bool) (Config, error) {
 		if c.Business == "" {
 			return c, errors.New("missing business name")
 		}
-		c.OwnerEmail = strings.ToLower(strings.TrimSpace(Value("OWNER_EMAIL", "")))
+		raw := strings.TrimSpace(Value("OWNER_EMAIL", ""))
+		for _, r := range raw {
+			if r > unicode.MaxASCII && unicode.ToLower(r) <= unicode.MaxASCII {
+				return c, errors.New("invalid owner email")
+			}
+		}
+		c.OwnerEmail = strings.ToLower(raw)
+		_, domain, _ := strings.Cut(c.OwnerEmail, "@")
 		a, err := mail.ParseAddress(c.OwnerEmail)
-		if err != nil || len(c.OwnerEmail) > 254 || a.Address != c.OwnerEmail || strings.ContainsAny(c.OwnerEmail, ", <>") {
+		if err != nil || len(c.OwnerEmail) > 254 || a.Address != c.OwnerEmail || !strings.Contains(domain, ".") || strings.ContainsAny(c.OwnerEmail, ", <>") {
 			return c, errors.New("invalid owner email")
 		}
 		c.MigrationDB, e = ReadSecret("MIGRATE_DATABASE_URL")

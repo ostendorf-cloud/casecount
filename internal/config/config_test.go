@@ -37,7 +37,7 @@ func TestOwner(t *testing.T) {
 	t.Setenv("CASECOUNT_BUSINESS_NAME", "Demo")
 	t.Setenv("CASECOUNT_MIGRATE_DATABASE_URL", rand.Text())
 	t.Setenv("CASECOUNT_MIGRATE_DATABASE_URL_FILE", "")
-	for _, address := range []string{"", "wrong", "a@example.org,b@example.org", "Crew <a@example.org>", " Team@Example.org "} {
+	for _, address := range []string{"", "wrong", "crew@local", "K@example.org", "a@example.org,b@example.org", "Crew <a@example.org>", " Team@Example.org "} {
 		t.Setenv("CASECOUNT_OWNER_EMAIL", address)
 		c, err := config.Load(true)
 		if address == " Team@Example.org " {

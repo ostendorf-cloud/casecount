@@ -40,6 +40,7 @@ class Values(unittest.TestCase):
                 {"api": {"oidcIssuer": "http://127.0.0.1:8081"}},
                 {"api": {"allowedEmails": []}},
                 {"migrate": {"ownerEmail": "invalid"}},
+                {"migrate": {"ownerEmail": "crew@local"}},
                 {"api": {"databaseUrlSecretName": "casecount-database-owner"}},
                 {"api": {"servicePort": 9090}},
                 {"api": {"imageDigest": "sha256:abc"}},
