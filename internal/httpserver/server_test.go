@@ -582,6 +582,13 @@ func TestRouter(t *testing.T) {
 	request("POST", jobs, pad(encode(maxPlan), (512<<10)+1), 400, "invalid_request", nil)
 	request("POST", maxPath+"/preview", pad(encode(maxEdit.Plan), (512<<10)+1), 400, "invalid_request", nil)
 	request("PATCH", maxPath, pad(encode(maxEdit), (512<<10)+1), 400, "invalid_request", nil)
+	small := maxPlan
+	small.Lines = []gen.PackingLine{maxPlan.Lines[0]}
+	small.Lines[0].Quantity = 2
+	small.Lines[0].Picks = small.Lines[0].Picks[:1]
+	small.Lines[0].Packed = new(true)
+	limited := create(small)
+	limitedPath := jobs + "/" + limited.Id.String()
 	for _, role := range []string{"read_only", "office", "warehouse"} {
 		_, e = cluster.Owner.Exec(t.Context(), "UPDATE business_members SET role=$1 WHERE user_id=$2", role, me.Id)
 		must(t, e)
@@ -591,8 +598,38 @@ func TestRouter(t *testing.T) {
 			t.Fatal("stale role")
 		}
 		request("GET", products, "", 200, "", nil)
+		request("GET", jobs, "", 200, "", nil)
+		request("GET", limitedPath, "", 200, "", nil)
+		request("GET", root+"/invitations", "", 403, "forbidden", nil)
+		request("POST", root+"/invitations", `{"role":"office","email":"a@example.org"}`, 403, "forbidden", nil)
+		request("DELETE", root+"/invitations/"+random, "", 403, "forbidden", nil)
+		request("DELETE", members+"/"+random, "", 403, "forbidden", nil)
+		request("PATCH", members+"/"+random, `{"role":"owner"}`, 403, "forbidden", nil)
 		if role != "warehouse" {
-			request("POST", products, `{"name":"Mixer","tracking":"unit"}`, 403, "forbidden", nil)
+			for endpoint, method := range writes {
+				if strings.HasSuffix(endpoint, "/sign-out") || strings.Contains(endpoint, "/jobs") || strings.HasSuffix(endpoint, "/availability") {
+					continue
+				}
+				request(method, strings.Replace(endpoint, random, me.Businesses[0].Id.String(), 1), `{}`, 403, "forbidden", nil)
+			}
+		}
+		change := gen.Submission{Plan: limited.Review.Plan}
+		change.Plan.Lines = []gen.PackingLine{limited.Review.Plan.Lines[0]}
+		change.Plan.Lines[0].Quantity++
+		request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+		change.Plan.Lines[0] = limited.Review.Plan.Lines[0]
+		change.Plan.Lines[0].Packed = new(false)
+		if role == "warehouse" {
+			request("PATCH", limitedPath, encode(change), 200, "", nil)
+		} else {
+			request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+		}
+		if role == "office" {
+			change.Plan.Lines = []gen.PackingLine{}
+			request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+			change.Plan.Name = "Office draft"
+			change.Plan.Version = nil
+			request("POST", jobs, encode(change.Plan), 200, "", nil)
 		}
 		if role != "office" {
 			request("POST", jobs, encode(maxPlan), 403, "forbidden", nil)
