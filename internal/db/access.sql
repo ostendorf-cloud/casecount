@@ -130,7 +130,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.can_delete(person uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
- PERFORM FROM public.businesses WHERE id IN (SELECT business_id FROM public.business_members WHERE user_id=person) ORDER BY id FOR UPDATE;
+ PERFORM FROM public.businesses WHERE id IN (SELECT business_id FROM public.business_members WHERE user_id=person) ORDER BY id FOR UPDATE NOWAIT;
  RETURN NOT EXISTS(SELECT FROM public.business_members WHERE user_id=person AND public.last_owner(business_id,person));
 END $$;
 

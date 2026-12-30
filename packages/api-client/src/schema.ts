@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Disable this account after fresh browser authentication
-         * @description Disable this account after fresh browser authentication. Requires the current session, matching Origin and X-CSRF-Token, explicit confirmation and the short-lived browser challenge from fresh OIDC authentication. Available after removal. The last active owner receives 409.
+         * @description Disable this account after fresh browser authentication. Requires the current session, matching Origin and X-CSRF-Token, explicit confirmation and the short-lived browser challenge from fresh OIDC authentication. Available after removal. The last active owner receives 409. A busy business also returns 409 with code conflict. Restart deletion to retry.
          */
         post: operations["confirmDeletion"];
         delete?: never;

@@ -59,7 +59,7 @@ func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.St
 	return srv, stub, c, service
 }
 func TestMembership(t *testing.T) {
-	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "rollback"} {
+	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "createDuringDelete", "listDuringDelete", "rollback"} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); membership(t, scenario) })
 	}
 }
@@ -139,33 +139,36 @@ func membership(t *testing.T, scenario string) {
 		jar                http.CookieJar
 		method, path, body string
 	}
+	launch := func(op operation, gate <-chan struct{}, result chan<- int) {
+		t.Helper()
+		jar := op.jar
+		req, err := http.NewRequestWithContext(t.Context(), op.method, base+op.path, strings.NewReader(op.body))
+		must(t, err)
+		req.Header.Set("Origin", base)
+		req.Header.Set("Content-Type", "application/json")
+		for _, cookie := range jar.Cookies(origin) {
+			if cookie.Name == "__Host-csrf" {
+				req.Header.Set("X-CSRF-Token", cookie.Value)
+			}
+		}
+		go func() {
+			<-gate
+			actor := http.Client{Timeout: 5 * time.Second, Transport: client.Transport, Jar: jar}
+			response, err := actor.Do(req)
+			if err != nil {
+				result <- 0
+				return
+			}
+			_ = response.Body.Close()
+			result <- response.StatusCode
+		}()
+	}
 	race := func(x, y operation, refused int) {
 		t.Helper()
 		result := make(chan int, 2)
 		gate := make(chan struct{})
-		for _, op := range []operation{x, y} {
-			jar := op.jar
-			req, err := http.NewRequestWithContext(t.Context(), op.method, base+op.path, strings.NewReader(op.body))
-			must(t, err)
-			req.Header.Set("Origin", base)
-			req.Header.Set("Content-Type", "application/json")
-			for _, cookie := range jar.Cookies(origin) {
-				if cookie.Name == "__Host-csrf" {
-					req.Header.Set("X-CSRF-Token", cookie.Value)
-				}
-			}
-			go func() {
-				<-gate
-				actor := http.Client{Timeout: 5 * time.Second, Transport: client.Transport, Jar: jar}
-				response, err := actor.Do(req)
-				if err != nil {
-					result <- 0
-					return
-				}
-				_ = response.Body.Close()
-				result <- response.StatusCode
-			}()
-		}
+		launch(x, gate, result)
+		launch(y, gate, result)
 		close(gate)
 		a, z := <-result, <-result
 		if (a != 204 || z != refused) && (a != refused || z != 204) {
@@ -243,6 +246,53 @@ func membership(t *testing.T, scenario string) {
 	client.Jar = owner
 	first := business + "/members/" + me.Id.String()
 	const confirm = `{"confirm":true}`
+	if scenario == "createDuringDelete" || scenario == "listDuringDelete" {
+		call("PATCH", target, `{"role":"owner"}`, 204, nil)
+		stub.SetClaims(claims())
+		follow(start("/v1/account/deletion/start", ""), 303)
+		// Pause deletion after the account lock until the invitation holds the business.
+		exec(`ALTER FUNCTION can_delete(uuid) RENAME TO check_delete;
+			CREATE FUNCTION can_delete(person uuid) RETURNS boolean LANGUAGE plpgsql AS $$
+			BEGIN
+				PERFORM pg_advisory_xact_lock(42);
+				RETURN public.check_delete(person);
+			END $$;
+			GRANT EXECUTE ON FUNCTION can_delete(uuid) TO casecount_accounts`)
+		lock, err := c.Owner.Begin(t.Context())
+		must(t, err)
+		defer func() { _ = lock.Rollback(context.Background()) }()
+		_, err = lock.Exec(t.Context(), "SELECT pg_advisory_xact_lock(42)")
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		defer cancel()
+		wait := func(condition string) {
+			t.Helper()
+			for {
+				var ready bool
+				must(t, c.Owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM pg_locks WHERE "+condition+")").Scan(&ready))
+				if ready {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		gate := make(chan struct{})
+		close(gate)
+		deletion, invitation := make(chan int, 1), make(chan int, 1)
+		launch(operation{owner, "POST", "/v1/account/deletion/confirm", confirm}, gate, deletion)
+		wait("locktype='advisory' AND NOT granted")
+		op := operation{owner, "GET", invites, ""}
+		if scenario == "createDuringDelete" {
+			op = operation{owner, "POST", invites, `{"email":"second@example.org","role":"office"}`}
+		}
+		launch(op, gate, invitation)
+		wait("relation='businesses'::regclass AND mode='RowShareLock' AND granted")
+		must(t, lock.Rollback(t.Context()))
+		if a, b := <-deletion, <-invitation; a != 409 || b != 200 {
+			t.Fatalf("deletion %d, invitation %d", a, b)
+		}
+		return
+	}
 	if scenario == "leave" || scenario == "remove" || scenario == "delete" {
 		call("PATCH", target, `{"role":"owner"}`, 204, nil)
 		switch scenario {
