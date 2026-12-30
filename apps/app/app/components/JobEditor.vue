@@ -175,7 +175,6 @@ function toggle(line: Models['PackingLine'], id: string) {
       :key="plan.version"
       :business="business"
       :job="job"
-      :plan="plan"
       @changed="previewRequest++"
     />
     <p v-if="!plan.lines.length">{{ t('noLines') }}</p>

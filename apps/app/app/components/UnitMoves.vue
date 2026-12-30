@@ -3,11 +3,17 @@
 import type { Models } from '@casecount/api-client'
 type Position = Models['Position']
 type Move = Models['Move']
-const props = defineProps<{ business: string; unit?: string; job?: string; plan?: Models['Plan'] }>()
+const props = defineProps<{ business: string; unit?: string; job?: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const { $api } = useNuxtApp()
-const path = { business_id: props.business }
+const path = {
+  get business_id() {
+    return props.business
+  },
+}
+const plan = ref<Models['Plan']>()
+const readPlan = useHandoverPlan()
 const local = useLocalePath()
 const busy = ref(false),
   loaded = ref(false),
@@ -34,8 +40,9 @@ const candidates = computed(() =>
 const selected = computed(() =>
   rows.value.filter((u) => chosen.value.includes(u.id) || u.parents.some((id) => chosen.value.includes(id))),
 )
+const tooLarge = computed(() => exceedsMoveLimit(chosen.value.length, selected.value.length))
 const extras = computed(() =>
-  action.value === 'checkout' ? moveExtras(props.plan?.lines ?? [], outstanding.value, selected.value) : [],
+  action.value === 'checkout' ? moveExtras(plan.value?.lines ?? [], outstanding.value, selected.value) : [],
 )
 const containers = computed(() =>
   rows.value.filter(
@@ -87,7 +94,7 @@ function reset() {
   chosen.value = props.unit
     ? [props.unit]
     : action.value === 'checkout'
-      ? candidates.value.filter((u) => props.plan?.lines.some((l) => l.picks.includes(u.id))).map((u) => u.id)
+      ? candidates.value.filter((u) => plan.value?.lines.some((l) => l.picks.includes(u.id))).map((u) => u.id)
       : []
 }
 watch(action, reset)
@@ -100,6 +107,13 @@ watch(
 )
 async function load() {
   loaded.value = false
+  if (props.job) {
+    plan.value = await readPlan(props.business, props.job)
+    if (plan.value.state !== 'confirmed') {
+      message.value = 'stale_move'
+      return
+    }
+  }
   if (props.job || props.unit)
     rows.value = await pages(async (cursor) =>
       unwrap(
@@ -179,7 +193,7 @@ function designate(kind: 'case' | 'rack') {
   })
 }
 function submit() {
-  if (busy.value) return
+  if (busy.value || !loaded.value || tooLarge.value) return
   const a = action.value
   const body = movementIntent(
     {
@@ -194,7 +208,7 @@ function submit() {
         ? locationId.value || undefined
         : undefined,
       job_id: props.job,
-      job_version: props.plan?.version,
+      job_version: plan.value?.version,
       extras: a === 'checkout' ? extras.value : undefined,
       exceptions:
         a === 'return'
@@ -287,6 +301,7 @@ function submit() {
       </div>
       <div v-if="job || unit">
         <strong>{{ t('contents', { n: selected.length }) }}</strong>
+        <p v-if="tooLarge" role="alert">{{ t('moveLimit') }}</p>
         <div v-for="u in selected" :key="u.id">
           {{ name(u) }} · {{ t(u.state) }} <strong v-if="extras.includes(u.id)">{{ t('extra') }}</strong>
           <small v-if="u.parents.length">{{ u.parents.map(describe).join(' → ') }}</small>
@@ -305,6 +320,7 @@ function submit() {
         <UiButton
           v-if="actions.length"
           :disabled="
+            tooLarge ||
             !selected.length ||
             (action === 'pack' && !target) ||
             (action === 'place' && !locationId) ||

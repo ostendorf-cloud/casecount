@@ -473,6 +473,26 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await button('move_pack').click()
     await expect(details.last().locator('li')).toHaveCount(1)
     await pictures('contents')
+    await page.getByRole('link', { name: '← ' + labels.back }).click()
+    const reopen = page.getByRole('link', { name: product, exact: true })
+    await expect(reopen).toBeVisible()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/v1/me',
+      async (route) => {
+        await gate
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await reopen.click()
+    await expect(page.getByRole('article').first()).toBeVisible()
+    release()
+    await details.last().locator('summary').click()
+    await expect(details.last().locator('li')).toHaveCount(1)
     await page.getByRole('link', { name: labels.jobs, exact: true }).click()
     await label('name').fill('Festival ' + locale)
     await button('newJob').click()
@@ -482,8 +502,10 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.getByText(labels.handover, { exact: true }).click()
     const panel = page.locator('details').filter({ hasText: labels.handover })
     const choices = panel.locator('.choices input')
+    await label('quantity').fill('2')
     await panel.locator('.choices label').filter({ hasText: product }).first().click()
     await expect(panel.getByText(labels.extra, { exact: true })).toBeVisible()
+    await label('quantity').fill('1')
     await label('reviewMove').check()
     await expect(button('move_checkout')).toBeEnabled()
     await pictures('checkout')
@@ -512,16 +534,19 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(panel.getByText(labels.stillOut.replace('{n}', '1'))).toBeVisible()
     await panel.getByRole('combobox').first().selectOption('return')
     await choices.first().check()
-    await page.route(
-      '**/movements',
-      (route) => route.fulfill({ status: 409, json: { code: 'stale_move', status: 409, detail: 'Refresh' } }),
-      { times: 1 },
-    )
+    await label('note').fill('Local edit')
+    const second = await page.context().newPage()
+    await second.goto(page.url())
+    await second.getByLabel(labels.note, { exact: true }).fill('Another crew')
+    await second.getByRole('button', { name: labels.save, exact: true }).click()
+    await expect(second.getByText(labels.saved, { exact: true })).toBeVisible()
+    await second.close()
     await button('move_return').click()
     await expect(panel.getByText(labels.stale_move)).toBeVisible()
     await panel.getByRole('combobox').first().selectOption('return')
     await choices.first().check()
     await button('move_return').click()
     await expect(panel.getByText(labels.stillOut.replace('{n}', '0'))).toBeVisible()
+    await expect(label('note')).toHaveValue('Local edit')
   })
 }

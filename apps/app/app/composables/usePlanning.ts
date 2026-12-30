@@ -115,3 +115,17 @@ export function movementIntent(
     return prior
   return { ...input, client_id: crypto.randomUUID() }
 }
+
+export function useHandoverPlan() {
+  const { $api } = useNuxtApp()
+  return async (business_id: string, job_id: string) =>
+    unwrap(
+      await $api.GET('/v1/businesses/{business_id}/jobs/{job_id}', {
+        params: { path: { business_id, job_id } },
+      }),
+    ).review.plan
+}
+
+export function exceedsMoveLimit(chosen: number, affected: number) {
+  return chosen > 100 || affected > 1000
+}

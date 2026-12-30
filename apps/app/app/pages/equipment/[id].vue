@@ -121,7 +121,13 @@ async function record() {
             }}</UiButton>
           </header>
           <p>{{ unit.note }}</p>
-          <UnitMoves :business="businessId" :unit="unit.id" @changed="refetch()" />
+          <UnitMoves
+            v-if="businessId"
+            :key="businessId"
+            :business="businessId"
+            :unit="unit.id"
+            @changed="refetch()"
+          />
           <form v-if="data.canEdit && selected && selected.id === unit.id" @submit.prevent="updateUnit">
             <label>{{ t('serial') }}<input v-model="selected.serial_number" maxlength="120" /></label>
             <label

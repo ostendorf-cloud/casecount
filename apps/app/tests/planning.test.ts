@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { expect, test } from 'vitest'
-import { submission, validDays, movementIntent, moveExtras } from '../app/composables/usePlanning'
+import {
+  submission,
+  validDays,
+  movementIntent,
+  moveExtras,
+  exceedsMoveLimit,
+} from '../app/composables/usePlanning'
 import type { Models } from '@casecount/api-client'
 test('inclusive calendar dates', () => {
   expect(validDays('2028-02-29', '2028-02-29')).toBe(true)
@@ -39,4 +45,10 @@ test('retry the same movement and review extras in unit order', () => {
       [unit('c'), unit('b')],
     ),
   ).toEqual(['c'])
+})
+
+test('movement limits count selections separately from expanded contents', () => {
+  expect(exceedsMoveLimit(100, 1000)).toBe(false)
+  expect(exceedsMoveLimit(101, 101)).toBe(true)
+  expect(exceedsMoveLimit(1, 1001)).toBe(true)
 })
