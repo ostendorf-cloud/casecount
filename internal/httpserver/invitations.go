@@ -37,7 +37,7 @@ func (s server) RevokeInvitation(w http.ResponseWriter, r *http.Request, b, id u
 	})
 }
 func (s server) ListInvitations(w http.ResponseWriter, r *http.Request, b uuid.UUID, p gen.ListInvitationsParams) {
-	s.do(w, r, &b, manage, func(_ *q.Queries, _ string) (any, error) {
+	s.do(w, r, &b, manage, func(tx *q.Queries, _ string) (any, error) {
 		_, limit, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e
@@ -49,11 +49,29 @@ func (s server) ListInvitations(w http.ResponseWriter, r *http.Request, b uuid.U
 		if e != nil {
 			return nil, e
 		}
+		var ids []uuid.UUID
+		for _, i := range result.Items {
+			if i.Email == nil {
+				ids = append(ids, i.Id)
+			}
+		}
+		var emails map[uuid.UUID]string
+		if len(ids) > 0 {
+			raw, err := tx.InvitationEmails(r.Context(), q.InvitationEmailsParams{Business: b, Ids: ids})
+			if err != nil {
+				return nil, err
+			}
+			if err = json.Unmarshal(raw, &emails); err != nil {
+				return nil, err
+			}
+		}
 		items := make([]any, 0, len(result.Items))
 		for _, i := range result.Items {
 			item := map[string]any{"id": i.Id, "role": i.Purpose, "expires_at": i.ExpiresAt}
 			if i.Email != nil {
 				item["email"] = *i.Email
+			} else if email, ok := emails[i.Id]; ok {
+				item["email"] = email
 			}
 			items = append(items, item)
 		}

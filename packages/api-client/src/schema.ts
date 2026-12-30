@@ -1360,7 +1360,7 @@ export interface operations {
                     "application/json": components["schemas"]["Link"];
                 };
             };
-            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 if the recipient is already a member. */
             default: {
                 headers: {
                     [name: string]: unknown;

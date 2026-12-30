@@ -124,6 +124,9 @@ BEGIN
    AND EXISTS(SELECT FROM accounts_go.accounts WHERE id=person AND deleted_at IS NULL);
  END IF;
  IF NOT FOUND THEN RETURN 'missing'; END IF;
+ IF new_role='' THEN
+  UPDATE public.users SET invitation_binding=gen_random_uuid(),updated_at=now() WHERE id=person;
+ END IF;
  RETURN 'ok';
 END $$;
 
@@ -154,10 +157,25 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE binding uuid;
 BEGIN
  IF NOT public.is_owner(b) THEN RAISE EXCEPTION 'forbidden'; END IF;
+ IF EXISTS(SELECT FROM public.business_members m JOIN public.users u ON u.id=m.user_id
+  WHERE m.business_id=b AND lower(u.email)=lower(address)) THEN
+  RAISE EXCEPTION 'already a member' USING ERRCODE='CC002';
+ END IF;
  binding:=(SELECT u.invitation_binding FROM public.users u JOIN accounts_go.accounts a ON a.id=u.id
   WHERE lower(u.email)=lower(address) AND lower(a.email)=lower(address) AND a.deleted_at IS NULL);
  RETURN coalesce(binding,'00000000-0000-0000-0000-000000000000'::uuid);
 END $$;
+
+CREATE OR REPLACE FUNCTION public.invitation_emails(b uuid,ids uuid[]) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT coalesce(jsonb_object_agg(i.id,u.email),'{}'::jsonb)
+ FROM accounts_go.invitations i JOIN public.users u ON u.invitation_binding::text=i.payload->>'binding'
+ JOIN accounts_go.accounts a ON a.id=u.id AND a.deleted_at IS NULL
+ WHERE public.is_owner(b) AND i.scope=b::text AND i.id=ANY(ids[1:64])
+ AND i.email_key IS NULL AND i.uses=0 AND i.revoked_at IS NULL AND i.expires_at>now()
+$$;
+REVOKE ALL ON FUNCTION public.invitation_emails(uuid,uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.invitation_emails(uuid,uuid[]) TO casecount_app;
 
 CREATE OR REPLACE FUNCTION public.grant_invitation(invitation uuid,person uuid,b uuid,member_role text,binding uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

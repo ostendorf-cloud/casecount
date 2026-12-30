@@ -181,7 +181,7 @@ func fail(w http.ResponseWriter, e error) {
 		problem(w, 401, "unauthorized")
 	case errors.Is(e, accounts.ErrLimited):
 		problem(w, 429, "forbidden")
-	case errors.Is(e, accounts.ErrConflict), errors.As(e, &pg) && pg.Code == "55P03":
+	case errors.Is(e, accounts.ErrConflict), errors.As(e, &pg) && (pg.Code == "55P03" || pg.Code == "CC002"):
 		problem(w, 409, "conflict")
 	case errors.Is(e, accounts.ErrForbidden), errors.Is(e, accounts.ErrFreshAuthenticationRequired), errors.As(e, &refusal):
 		problem(w, 403, "forbidden")

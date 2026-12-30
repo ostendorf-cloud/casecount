@@ -59,7 +59,7 @@ func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.St
 	return srv, stub, c, service
 }
 func TestMembership(t *testing.T) {
-	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "createDuringDelete", "listDuringDelete", "mismatch", "rollback"} {
+	for _, scenario := range []string{"lifecycle", "removedLinks", "leftLinks", "failures", "revoke", "leave", "remove", "delete", "createDuringDelete", "listDuringDelete", "mismatch", "rollback"} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); membership(t, scenario) })
 	}
 }
@@ -124,7 +124,7 @@ func membership(t *testing.T, scenario string) {
 		}
 		var list gen.InvitationPage
 		call("GET", invites, "", 200, &list)
-		if len(list.Items) != 1 || list.Items[0].Role != "warehouse" {
+		if len(list.Items) != 1 || list.Items[0].Role != "warehouse" || list.Items[0].Email == nil || *list.Items[0].Email != "guest@example.org" {
 			t.Fatal("missing invitation")
 		}
 		return `{"proof":"` + proof + `"}`
@@ -311,6 +311,13 @@ func membership(t *testing.T, scenario string) {
 		check("SELECT count(*)=1 FROM business_members m JOIN accounts_go.accounts a ON a.id=m.user_id WHERE m.role='owner' AND a.deleted_at IS NULL")
 		return
 	}
+	if scenario == "lifecycle" {
+		var conflict gen.Problem
+		call("POST", invites, `{"email":"Guest@example.org","role":"office"}`, 409, &conflict)
+		if conflict.Code != "conflict" {
+			t.Fatal("expected membership conflict")
+		}
+	}
 	var page gen.MemberPage
 	call("GET", business+"/members?limit=1", "", 200, &page)
 	if len(page.Items) != 1 || page.NextCursor == nil {
@@ -324,6 +331,39 @@ func membership(t *testing.T, scenario string) {
 	call("POST", "/v1/invitation/start", proof, 403, nil)
 	proof = invite()
 	call("GET", invites, "", 200, &open)
+	if scenario == "removedLinks" || scenario == "leftLinks" {
+		_, spare, ok := strings.Cut(start(invites, `{"email":"guest@example.org","role":"office"}`), "#")
+		if !ok {
+			t.Fatal("missing second link")
+		}
+		client.Jar = guest
+		follow(start("/v1/invitation/start", proof), 303)
+		call("POST", "/v1/invitation/accept", confirm, 204, nil)
+		if scenario == "leftLinks" {
+			call("POST", business+"/leave", "", 204, nil)
+		} else {
+			client.Jar = owner
+			call("DELETE", target, "", 204, nil)
+			client.Jar = guest
+		}
+		follow(start("/v1/invitation/start", `{"proof":"`+spare+`"}`), 303)
+		var refusal gen.Problem
+		call("POST", "/v1/invitation/accept", confirm, 403, &refusal)
+		if refusal.Code != "forbidden" {
+			t.Fatal("expected rejected link")
+		}
+		call("GET", business+"/products", "", 404, nil)
+		client.Jar = owner
+		_, fresh, ok := strings.Cut(start(invites, `{"email":"guest@example.org","role":"warehouse"}`), "#")
+		if !ok {
+			t.Fatal("missing fresh link")
+		}
+		client.Jar = guest
+		follow(start("/v1/invitation/start", `{"proof":"`+fresh+`"}`), 303)
+		call("POST", "/v1/invitation/accept", confirm, 204, nil)
+		call("GET", business+"/products", "", 200, nil)
+		return
+	}
 	if scenario == "mismatch" {
 		stub.SetClaims(claims())
 		client.Jar, e = cookiejar.New(nil)

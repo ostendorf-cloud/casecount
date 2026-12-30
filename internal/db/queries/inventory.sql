@@ -96,6 +96,9 @@ SELECT change_membership(sqlc.arg(business)::uuid,sqlc.arg(person)::uuid,sqlc.ar
 -- name: Recipient :one
 SELECT recipient(sqlc.arg(business)::uuid,sqlc.arg(address)::text)::uuid;
 
+-- name: InvitationEmails :one
+SELECT invitation_emails(sqlc.arg(business)::uuid,sqlc.arg(ids)::uuid[])::jsonb;
+
 -- name: GrantInvitation :exec
 SELECT grant_invitation(sqlc.arg(invitation)::uuid,sqlc.arg(person)::uuid,sqlc.arg(business)::uuid,sqlc.arg(member_role)::text,sqlc.arg(binding)::uuid);
 

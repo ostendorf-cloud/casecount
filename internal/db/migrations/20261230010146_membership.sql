@@ -37,7 +37,7 @@ ALTER TABLE businesses VALIDATE CONSTRAINT pending_setup;
 ALTER TABLE stock_changes VALIDATE CONSTRAINT stock_changes_created_by_fkey;
 
 -- +goose Down
-DROP FUNCTION IF EXISTS public.recipient(uuid,text),public.grant_invitation(uuid,uuid,uuid,text,uuid),
+DROP FUNCTION IF EXISTS public.invitation_emails(uuid,uuid[]),public.recipient(uuid,text),public.grant_invitation(uuid,uuid,uuid,text,uuid),
  public.pending(text),public.sign_in(uuid,text,text),public.initialize_owner(text),
  public.can_delete(uuid), public.cleanup_account(uuid),public.members(uuid,uuid),
  public.change_membership(uuid,uuid,text),public.is_owner(uuid),public.last_owner(uuid,uuid),public.active_user();

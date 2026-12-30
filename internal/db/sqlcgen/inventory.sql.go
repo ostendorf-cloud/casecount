@@ -310,6 +310,22 @@ func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams
 	return err
 }
 
+const invitationEmails = `-- name: InvitationEmails :one
+SELECT invitation_emails($1::uuid,$2::uuid[])::jsonb
+`
+
+type InvitationEmailsParams struct {
+	Business uuid.UUID   `json:"business"`
+	Ids      []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) InvitationEmails(ctx context.Context, arg InvitationEmailsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, invitationEmails, arg.Business, arg.Ids)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockBusiness = `-- name: LockBusiness :one
 SELECT id FROM businesses WHERE id=$1 FOR UPDATE
 `
