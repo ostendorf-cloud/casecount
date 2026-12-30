@@ -149,6 +149,8 @@
   "returned": "Zurückgegeben",
   "sold": "Verkauft",
   "lost": "Verloren",
+  "checkoutBatch": "Mehr als 100 ausgewählte Geräte stehen noch aus. Die ersten 100 sind für diese Ausgabe vorausgewählt.",
+  "clearSelection": "Auswahl aufheben",
   "moveLimit": "Wähle höchstens 100 Geräte auf einmal aus. Wenn es mit Inhalt mehr als 1.000 Geräte sind, bewege einen Teil des Inhalts separat.",
   "stale_move": "Material oder Auftrag geändert. Prüfe die aktuelle Auswahl vor dem nächsten Versuch.",
   "invalid_move": "Prüfe Zustand, Inhalt und Ziel jedes Geräts.",

@@ -48,6 +48,10 @@ const candidates = computed(() => {
     .map((id) => byId.value.get(id))
     .filter((u): u is Position => !!u && u.state === 'ready' && u.destination === 'warehouse')
 })
+const remainingPicks = computed(() => {
+  const out = new Set(outstanding.value.map((u) => u.id))
+  return plan.value?.lines.flatMap((l) => l.picks).filter((id) => !out.has(id)) ?? []
+})
 const tooLarge = computed(() => exceedsMoveLimit(chosen.value.length, selected.value.length))
 const extras = computed(() =>
   action.value === 'checkout' && !tooLarge.value
@@ -112,20 +116,20 @@ async function review() {
   selected.value = []
   selected.value = await contents(chosen.value)
 }
+async function clearSelection() {
+  chosen.value = []
+  await review()
+}
 async function reset(keep = false) {
   exceptions.value = {}
   target.value = ''
   locationId.value = ''
-  if (!keep)
-    chosen.value = props.unit
-      ? [props.unit]
-      : action.value === 'checkout'
-        ? (plan.value?.lines.flatMap((l) => l.picks) ?? [])
-        : []
   if (props.job) {
-    if (action.value !== 'checkout') {
-      const ids = new Set(outstanding.value.map((u) => u.id))
-      chosen.value = chosen.value.filter((id) => ids.has(id))
+    const ids = new Set(outstanding.value.map((u) => u.id))
+    if (action.value === 'checkout') {
+      chosen.value = keep ? chosen.value.filter((id) => !ids.has(id)) : remainingPicks.value.slice(0, 100)
+    } else {
+      chosen.value = keep ? chosen.value.filter((id) => ids.has(id)) : []
     }
     const count = chosen.value.length
     await review()
@@ -340,6 +344,10 @@ function submit() {
               <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option>
             </select></label
           >
+          <p v-if="job && action === 'checkout' && remainingPicks.length > 100">{{ t('checkoutBatch') }}</p>
+          <UiButton v-if="job && tooLarge" @click="update(clearSelection)">{{
+            t('clearSelection')
+          }}</UiButton>
           <div v-if="job" class="choices">
             <label v-for="u in candidates" :key="u.id" class="row"
               ><input v-model="chosen" type="checkbox" :value="u.id" @change="update(review)" />{{

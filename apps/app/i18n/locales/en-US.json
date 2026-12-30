@@ -149,6 +149,8 @@
   "returned": "Returned",
   "sold": "Sold",
   "lost": "Lost",
+  "checkoutBatch": "More than 100 picks remain. The first 100 are preselected for this batch.",
+  "clearSelection": "Clear selection",
   "moveLimit": "Select up to 100 units at a time. If the total including contents exceeds 1,000, move some contents separately.",
   "stale_move": "Equipment or job changed. Review the current selection before trying again.",
   "invalid_move": "Check the condition, contents and destination of each unit.",

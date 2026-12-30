@@ -615,3 +615,62 @@ test('review only the selected case and refresh oversized contents on conflict',
   await expect(page.getByText(/Tour case · Unit 1000/).last()).toBeVisible()
   expect((await page.locator('body').innerText()).length).toBeLessThan(100000)
 })
+
+async function warehouseFixture(page: import('@playwright/test').Page) {
+  const base = process.env.CASECOUNT_TEST_URL!
+  await page.goto(base + '/en-US/sign-in')
+  await page.getByRole('link', { name: /Crew ID/ }).click()
+  await expect(page.getByRole('button', { name: 'Add equipment' })).toBeVisible()
+  const me = await (await page.request.get(base + '/v1/me')).json()
+  const url = base + '/v1/businesses/' + me.businesses[0].id
+  const headers = {
+    Origin: base,
+    'X-CSRF-Token': (await page.context().cookies()).find((c) => c.name === 'csrf')!.value,
+  }
+  async function write(path: string, data: object, method = 'POST') {
+    const response = await page.request.fetch(url + path, { method, headers, data })
+    if (response.status() === 204) return
+    expect(response.status(), await response.text()).toBe(200)
+    return response.json()
+  }
+  const day = new Date().toISOString().slice(0, 10)
+  async function line(name: string, quantity: number) {
+    const { id } = await write('/products', { name, tracking: 'unit' })
+    const path = '/products/' + id + '/units'
+    await write(path, { quantity, impact_from: day })
+    const { items } = await (await page.request.get(url + path + '?limit=100')).json()
+    return {
+      product_id: id,
+      quantity,
+      packed: false,
+      picks: items.map((u: { id: string }) => u.id) as string[],
+    }
+  }
+  return { base, write, line, day, url }
+}
+
+test('check out 101 saved picks in two batches without changing the plan', async ({ page }) => {
+  const { base, write, line, day } = await warehouseFixture(page)
+  const lines = [await line('Stage lights', 100), await line('Lighting desk', 1)]
+  const { id, review } = await write('/jobs', {
+    name: 'Light show',
+    first_day: day,
+    last_day: day,
+    state: 'draft',
+    lines,
+  })
+  await write('/jobs/' + id, { plan: { ...review.plan, state: 'confirmed' } }, 'PATCH')
+  await page.goto(base + '/en-US/jobs/' + id)
+  await page.getByText('Equipment handover', { exact: true }).click()
+  const panel = page.locator('details').filter({ hasText: 'Equipment handover' })
+  for (const [batch, total] of [
+    [100, 100],
+    [1, 101],
+  ] as const) {
+    await expect(panel.locator('.choices input:checked')).toHaveCount(batch, { timeout: 10000 })
+    await panel.getByRole('button', { name: 'Check out', exact: true }).click()
+    await expect(panel.getByText('Outstanding units · ' + total, { exact: true })).toBeVisible({
+      timeout: 10000,
+    })
+  }
+})
