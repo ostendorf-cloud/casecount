@@ -61,6 +61,10 @@ api:
   oidcClientSecretName: ""
   # -- Key in that Secret.
   oidcClientSecretKey: "clientSecret"
+  # -- Optional existing Secret for the API's Solobill business connections.
+  solobillSecretName: ""
+  # -- Key holding the JSON array of connections.
+  solobillSecretKey: "connections"
   # -- Port of the Service of the API.
   servicePort: 8080
   # -- Annotations of the Service.

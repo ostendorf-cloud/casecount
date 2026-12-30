@@ -204,8 +204,8 @@ func (q *Queries) CleanupAccount(ctx context.Context, person uuid.UUID) error {
 }
 
 const createProduct = `-- name: CreateProduct :one
-INSERT INTO products(business_id,name,manufacturer,category,description,tracking)
-VALUES($1,$2,$3,$4,$5,$6) RETURNING id
+INSERT INTO products(business_id,name,manufacturer,category,description,tracking,rentable,day_rate_cents)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id
 `
 
 type CreateProductParams struct {
@@ -215,6 +215,8 @@ type CreateProductParams struct {
 	Category     string    `json:"category"`
 	Description  string    `json:"description"`
 	Tracking     string    `json:"tracking"`
+	Rentable     bool      `json:"rentable"`
+	DayRateCents *int64    `json:"day_rate_cents"`
 }
 
 func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (uuid.UUID, error) {
@@ -225,6 +227,8 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (u
 		arg.Category,
 		arg.Description,
 		arg.Tracking,
+		arg.Rentable,
+		arg.DayRateCents,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -232,15 +236,17 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (u
 }
 
 const editProduct = `-- name: EditProduct :exec
-UPDATE products SET name=coalesce($3,name),manufacturer=coalesce($4,manufacturer),
-category=coalesce($5,category),description=coalesce($6,description),
-tracking=coalesce($7,tracking),updated_at=now()
+UPDATE products SET rentable=coalesce($3,rentable),day_rate_cents=coalesce($4,day_rate_cents),name=coalesce($5,name),manufacturer=coalesce($6,manufacturer),
+category=coalesce($7,category),description=coalesce($8,description),
+tracking=coalesce($9,tracking),updated_at=now()
 WHERE business_id=$1 AND id=$2
 `
 
 type EditProductParams struct {
 	BusinessID   uuid.UUID `json:"business_id"`
 	ID           uuid.UUID `json:"id"`
+	Rentable     *bool     `json:"rentable"`
+	DayRateCents *int64    `json:"day_rate_cents"`
 	Name         *string   `json:"name"`
 	Manufacturer *string   `json:"manufacturer"`
 	Category     *string   `json:"category"`
@@ -252,6 +258,8 @@ func (q *Queries) EditProduct(ctx context.Context, arg EditProductParams) error 
 	_, err := q.db.Exec(ctx, editProduct,
 		arg.BusinessID,
 		arg.ID,
+		arg.Rentable,
+		arg.DayRateCents,
 		arg.Name,
 		arg.Manufacturer,
 		arg.Category,
@@ -458,7 +466,7 @@ func (q *Queries) Pending(ctx context.Context, address string) (bool, error) {
 }
 
 const products = `-- name: Products :many
-SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,
+SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,p.rentable,p.day_rate_cents,
  CASE WHEN p.tracking='unit' THEN u.owned ELSE c.total END::bigint AS owned,
  CASE WHEN p.tracking='unit' THEN u.usable ELSE c.total END::bigint AS usable
 FROM products p
@@ -499,6 +507,8 @@ type ProductsRow struct {
 	Description  string     `json:"description"`
 	Tracking     string     `json:"tracking"`
 	ArchivedAt   *time.Time `json:"archived_at"`
+	Rentable     bool       `json:"rentable"`
+	DayRateCents *int64     `json:"day_rate_cents"`
 	Owned        int64      `json:"owned"`
 	Usable       int64      `json:"usable"`
 }
@@ -529,6 +539,8 @@ func (q *Queries) Products(ctx context.Context, arg ProductsParams) ([]ProductsR
 			&i.Description,
 			&i.Tracking,
 			&i.ArchivedAt,
+			&i.Rentable,
+			&i.DayRateCents,
 			&i.Owned,
 			&i.Usable,
 		); err != nil {

@@ -97,6 +97,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 	s.do(w, r, &b, action, func(tx *q.Queries, role string) (any, error) {
 		id := val(key)
 		var old gen.Plan
+		var saved []q.LinesRow
 		if key != nil {
 			j, e := tx.LockJob(ctx, q.LockJobParams{BusinessID: b, ID: id})
 			if e != nil {
@@ -106,6 +107,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 			if e != nil {
 				return nil, e
 			}
+			saved = lines
 			version := j.UpdatedAt.UTC().Format(time.RFC3339Nano)
 			old = gen.Plan{Name: j.Name, Note: &j.Note, Place: &j.Place, Version: &version, FirstDay: j.FirstDay, LastDay: j.LastDay, State: gen.PlanState(j.State), Lines: []gen.PackingLine{}}
 			for _, l := range lines {
@@ -192,6 +194,17 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		}
 		if e = tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: id, Lines: data}); e != nil {
 			return nil, e
+		}
+		var kept []gen.LineDiscount
+		for _, l := range saved {
+			if d := discount(l.DiscountPercentPermyriad, l.DiscountAmountCents, l.DiscountReason); d != nil {
+				kept = append(kept, gen.LineDiscount{ProductId: l.ProductID, Discount: *d})
+			}
+		}
+		if len(kept) > 0 {
+			if _, e = writeDiscounts(ctx, tx, b, id, kept); e != nil {
+				return nil, e
+			}
 		}
 		version := updated.UTC().Format(time.RFC3339Nano)
 		review.Plan.Version = &version

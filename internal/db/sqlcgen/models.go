@@ -39,16 +39,24 @@ type Container struct {
 }
 
 type Job struct {
-	ID         uuid.UUID `json:"id"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	BusinessID uuid.UUID `json:"business_id"`
-	Name       string    `json:"name"`
-	Place      string    `json:"place"`
-	Note       string    `json:"note"`
-	FirstDay   string    `json:"first_day"`
-	LastDay    string    `json:"last_day"`
-	State      string    `json:"state"`
+	ID                       uuid.UUID  `json:"id"`
+	CreatedAt                time.Time  `json:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at"`
+	BusinessID               uuid.UUID  `json:"business_id"`
+	Name                     string     `json:"name"`
+	Place                    string     `json:"place"`
+	Note                     string     `json:"note"`
+	FirstDay                 string     `json:"first_day"`
+	LastDay                  string     `json:"last_day"`
+	State                    string     `json:"state"`
+	ChargeableDays           *int32     `json:"chargeable_days"`
+	LocalCustomerID          *uuid.UUID `json:"local_customer_id"`
+	RemoteServer             *string    `json:"remote_server"`
+	RemoteBusiness           *uuid.UUID `json:"remote_business"`
+	RemoteCustomer           *uuid.UUID `json:"remote_customer"`
+	DiscountPercentPermyriad *int32     `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64     `json:"discount_amount_cents"`
+	DiscountReason           *string    `json:"discount_reason"`
 }
 
 type LastMove struct {
@@ -60,6 +68,16 @@ type LastMove struct {
 	Destination string     `json:"destination"`
 	Outcome     string     `json:"outcome"`
 	Revision    int64      `json:"revision"`
+}
+
+type LocalCustomer struct {
+	ID         uuid.UUID `json:"id"`
+	BusinessID uuid.UUID `json:"business_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	Name       string    `json:"name"`
+	Address    *string   `json:"address"`
+	Email      *string   `json:"email"`
 }
 
 type Location struct {
@@ -97,14 +115,17 @@ type MovementUnit struct {
 }
 
 type PackingLine struct {
-	ID         uuid.UUID `json:"id"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	BusinessID uuid.UUID `json:"business_id"`
-	ProductID  uuid.UUID `json:"product_id"`
-	JobID      uuid.UUID `json:"job_id"`
-	Quantity   int32     `json:"quantity"`
-	Packed     bool      `json:"packed"`
+	ID                       uuid.UUID `json:"id"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
+	BusinessID               uuid.UUID `json:"business_id"`
+	ProductID                uuid.UUID `json:"product_id"`
+	JobID                    uuid.UUID `json:"job_id"`
+	Quantity                 int32     `json:"quantity"`
+	Packed                   bool      `json:"packed"`
+	DiscountPercentPermyriad *int32    `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64    `json:"discount_amount_cents"`
+	DiscountReason           *string   `json:"discount_reason"`
 }
 
 type PackingPick struct {
@@ -128,6 +149,23 @@ type Product struct {
 	Description  string     `json:"description"`
 	Tracking     string     `json:"tracking"`
 	ArchivedAt   *time.Time `json:"archived_at"`
+	Rentable     bool       `json:"rentable"`
+	DayRateCents *int64     `json:"day_rate_cents"`
+}
+
+type QuoteHandover struct {
+	ID             uuid.UUID  `json:"id"`
+	BusinessID     uuid.UUID  `json:"business_id"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	JobID          uuid.UUID  `json:"job_id"`
+	Destination    string     `json:"destination"`
+	RemoteBusiness uuid.UUID  `json:"remote_business"`
+	RequestKey     uuid.UUID  `json:"request_key"`
+	Snapshot       []byte     `json:"snapshot"`
+	State          string     `json:"state"`
+	Detail         *string    `json:"detail"`
+	RemoteQuote    *uuid.UUID `json:"remote_quote"`
 }
 
 type StockChange struct {

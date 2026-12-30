@@ -4,6 +4,12 @@ values: [../ci/minimal-values.yaml]
 chart:
   appVersion: 1.2.3
 tests:
+  - it: reads optional connections from an existing Secret
+    template: templates/deployment-api.yaml
+    set:
+      api.solobillSecretName: quote-access
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].env[12].valueFrom.secretKeyRef', value: {name: quote-access, key: connections}}
   - it: keeps serving credentials in the API
     template: templates/deployment-api.yaml
     asserts:
@@ -23,6 +29,8 @@ tests:
   - it: uses only public runtime settings
     template: templates/deployment-app.yaml
     values: [../ci/all-values.yaml]
+    set:
+      api.solobillSecretName: quote-access
     asserts:
       - equal: {path: 'spec.template.spec.containers[0].image', value: 'ghcr.io/ostendorf-cloud/casecount-app:custom'}
       - equal: {path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true}
@@ -38,6 +46,8 @@ tests:
   - it: migrates before workloads with just the owner and business
     template: templates/job-migrate.yaml
     values: [../ci/all-values.yaml]
+    set:
+      api.solobillSecretName: quote-access
     asserts:
       - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: 'pre-install,pre-upgrade'}
       - equal: {path: 'metadata.annotations["helm.sh/hook-delete-policy"]', value: 'before-hook-creation,hook-succeeded'}

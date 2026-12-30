@@ -2,11 +2,14 @@
 import { expect, test } from 'vitest'
 import {
   submission,
+  moneyText,
+  quoteError,
   validDays,
   movementIntent,
   moveExtras,
   exceedsMoveLimit,
 } from '../app/composables/usePlanning'
+
 import type { Models } from '@casecount/api-client'
 test('inclusive calendar dates', () => {
   expect(validDays('2028-02-29', '2028-02-29')).toBe(true)
@@ -51,4 +54,15 @@ test('movement limits count selections separately from expanded contents', () =>
   expect(exceedsMoveLimit(100, 1000)).toBe(false)
   expect(exceedsMoveLimit(101, 101)).toBe(true)
   expect(exceedsMoveLimit(1, 1001)).toBe(true)
+})
+
+test('large quote totals keep their last cent', () => {
+  expect(moneyText('10000000000000001', 'en-US')).toBe('€100,000,000,000,000.01')
+  expect(moneyText('1', 'de-DE')).toContain('0,01')
+})
+
+test('quote problems distinguish lookup, replay and input failures', () => {
+  expect(quoteError('source_unavailable')).toBe('quoteSource')
+  expect(quoteError('retry_unavailable')).toBe('quoteRetry')
+  expect(quoteError('invalid_quote')).toBe('quoteInvalid')
 })

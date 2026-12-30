@@ -58,6 +58,7 @@ services:
       <<: *login
       SSL_CERT_FILE: /tls/local.pem
       CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
+      CASECOUNT_SOLOBILL: ${CASECOUNT_SOLOBILL:-}
       CASECOUNT_DATABASE_URL: postgres://casecount_app@db/casecount?sslmode=disable
       CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@db/casecount?sslmode=disable
     depends_on:

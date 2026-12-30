@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const attempt = `-- name: Attempt :one
+SELECT id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote FROM quote_handovers WHERE business_id=$1 AND job_id=$2
+`
+
+type AttemptParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	JobID      uuid.UUID `json:"job_id"`
+}
+
+func (q *Queries) Attempt(ctx context.Context, arg AttemptParams) (QuoteHandover, error) {
+	row := q.db.QueryRow(ctx, attempt, arg.BusinessID, arg.JobID)
+	var i QuoteHandover
+	err := row.Scan(
+		&i.ID,
+		&i.BusinessID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.JobID,
+		&i.Destination,
+		&i.RemoteBusiness,
+		&i.RequestKey,
+		&i.Snapshot,
+		&i.State,
+		&i.Detail,
+		&i.RemoteQuote,
+	)
+	return i, err
+}
+
 const clearLines = `-- name: ClearLines :exec
 DELETE FROM packing_lines WHERE business_id=$1 AND job_id=$2
 `
@@ -186,6 +215,148 @@ func (q *Queries) ConflictPage(ctx context.Context, arg ConflictPageParams) ([]C
 	return items, nil
 }
 
+const customer = `-- name: Customer :one
+SELECT id,name,address,email FROM local_customers WHERE business_id=$1 AND id=$2
+`
+
+type CustomerParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ID         uuid.UUID `json:"id"`
+}
+
+type CustomerRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address *string   `json:"address"`
+	Email   *string   `json:"email"`
+}
+
+func (q *Queries) Customer(ctx context.Context, arg CustomerParams) (CustomerRow, error) {
+	row := q.db.QueryRow(ctx, customer, arg.BusinessID, arg.ID)
+	var i CustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Address,
+		&i.Email,
+	)
+	return i, err
+}
+
+const customers = `-- name: Customers :many
+SELECT id,name,address,email FROM local_customers WHERE business_id=$1 AND id>$2
+AND strpos(lower(name),lower($4::text))>0 ORDER BY id LIMIT $3
+`
+
+type CustomersParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ID         uuid.UUID `json:"id"`
+	Limit      int32     `json:"limit"`
+	Search     string    `json:"search"`
+}
+
+type CustomersRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address *string   `json:"address"`
+	Email   *string   `json:"email"`
+}
+
+func (q *Queries) Customers(ctx context.Context, arg CustomersParams) ([]CustomersRow, error) {
+	rows, err := q.db.Query(ctx, customers,
+		arg.BusinessID,
+		arg.ID,
+		arg.Limit,
+		arg.Search,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CustomersRow{}
+	for rows.Next() {
+		var i CustomersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Address,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const editCustomer = `-- name: EditCustomer :one
+UPDATE local_customers SET name=$3,address=$4,email=$5,updated_at=clock_timestamp()
+WHERE business_id=$1 AND id=$2 RETURNING id,name,address,email
+`
+
+type EditCustomerParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Address    *string   `json:"address"`
+	Email      *string   `json:"email"`
+}
+
+type EditCustomerRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address *string   `json:"address"`
+	Email   *string   `json:"email"`
+}
+
+func (q *Queries) EditCustomer(ctx context.Context, arg EditCustomerParams) (EditCustomerRow, error) {
+	row := q.db.QueryRow(ctx, editCustomer,
+		arg.BusinessID,
+		arg.ID,
+		arg.Name,
+		arg.Address,
+		arg.Email,
+	)
+	var i EditCustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Address,
+		&i.Email,
+	)
+	return i, err
+}
+
+const finishQuote = `-- name: FinishQuote :exec
+UPDATE quote_handovers SET state=$4,remote_quote=$5,detail=$6,updated_at=clock_timestamp()
+WHERE business_id=$1 AND job_id=$2 AND request_key=$3 AND state IN ('pending','uncertain')
+ AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND $6='quote_gone'))
+`
+
+type FinishQuoteParams struct {
+	BusinessID  uuid.UUID  `json:"business_id"`
+	JobID       uuid.UUID  `json:"job_id"`
+	RequestKey  uuid.UUID  `json:"request_key"`
+	State       string     `json:"state"`
+	RemoteQuote *uuid.UUID `json:"remote_quote"`
+	Detail      *string    `json:"detail"`
+}
+
+func (q *Queries) FinishQuote(ctx context.Context, arg FinishQuoteParams) error {
+	_, err := q.db.Exec(ctx, finishQuote,
+		arg.BusinessID,
+		arg.JobID,
+		arg.RequestKey,
+		arg.State,
+		arg.RemoteQuote,
+		arg.Detail,
+	)
+	return err
+}
+
 const jobs = `-- name: Jobs :many
 SELECT id,name,state,first_day::text,last_day::text FROM jobs
 WHERE business_id=$1 AND id>$2 ORDER BY id LIMIT $3
@@ -233,7 +404,7 @@ func (q *Queries) Jobs(ctx context.Context, arg JobsParams) ([]JobsRow, error) {
 }
 
 const lines = `-- name: Lines :many
-SELECT l.product_id,l.quantity,l.packed,
+SELECT l.product_id,l.quantity,l.packed,l.discount_percent_permyriad,l.discount_amount_cents,l.discount_reason,
  ARRAY(SELECT unit_id FROM packing_picks WHERE business_id=l.business_id AND line_id=l.id ORDER BY unit_id)::uuid[] AS picks
 FROM packing_lines l WHERE l.business_id=$1 AND l.job_id=$2 ORDER BY l.id LIMIT 101
 `
@@ -244,10 +415,13 @@ type LinesParams struct {
 }
 
 type LinesRow struct {
-	ProductID uuid.UUID   `json:"product_id"`
-	Quantity  int32       `json:"quantity"`
-	Packed    bool        `json:"packed"`
-	Picks     []uuid.UUID `json:"picks"`
+	ProductID                uuid.UUID   `json:"product_id"`
+	Quantity                 int32       `json:"quantity"`
+	Packed                   bool        `json:"packed"`
+	DiscountPercentPermyriad *int32      `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64      `json:"discount_amount_cents"`
+	DiscountReason           *string     `json:"discount_reason"`
+	Picks                    []uuid.UUID `json:"picks"`
 }
 
 func (q *Queries) Lines(ctx context.Context, arg LinesParams) ([]LinesRow, error) {
@@ -263,6 +437,9 @@ func (q *Queries) Lines(ctx context.Context, arg LinesParams) ([]LinesRow, error
 			&i.ProductID,
 			&i.Quantity,
 			&i.Packed,
+			&i.DiscountPercentPermyriad,
+			&i.DiscountAmountCents,
+			&i.DiscountReason,
 			&i.Picks,
 		); err != nil {
 			return nil, err
@@ -340,6 +517,41 @@ func (q *Queries) LockTypes(ctx context.Context, arg LockTypesParams) ([]uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const newCustomer = `-- name: NewCustomer :one
+INSERT INTO local_customers(business_id,name,address,email) VALUES($1,$2,$3,$4) RETURNING id,name,address,email
+`
+
+type NewCustomerParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	Name       string    `json:"name"`
+	Address    *string   `json:"address"`
+	Email      *string   `json:"email"`
+}
+
+type NewCustomerRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address *string   `json:"address"`
+	Email   *string   `json:"email"`
+}
+
+func (q *Queries) NewCustomer(ctx context.Context, arg NewCustomerParams) (NewCustomerRow, error) {
+	row := q.db.QueryRow(ctx, newCustomer,
+		arg.BusinessID,
+		arg.Name,
+		arg.Address,
+		arg.Email,
+	)
+	var i NewCustomerRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Address,
+		&i.Email,
+	)
+	return i, err
 }
 
 const newJob = `-- name: NewJob :one
@@ -484,6 +696,105 @@ func (q *Queries) PickDetails(ctx context.Context, arg PickDetailsParams) ([]Pic
 	return items, nil
 }
 
+const quoteJob = `-- name: QuoteJob :one
+SELECT name,state,updated_at,(last_day-first_day+1)::integer AS days,chargeable_days,
+ local_customer_id,remote_server,remote_business,remote_customer,
+ discount_percent_permyriad,discount_amount_cents,discount_reason
+FROM jobs WHERE business_id=$1 AND id=$2 FOR UPDATE
+`
+
+type QuoteJobParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	ID         uuid.UUID `json:"id"`
+}
+
+type QuoteJobRow struct {
+	Name                     string     `json:"name"`
+	State                    string     `json:"state"`
+	UpdatedAt                time.Time  `json:"updated_at"`
+	Days                     int32      `json:"days"`
+	ChargeableDays           *int32     `json:"chargeable_days"`
+	LocalCustomerID          *uuid.UUID `json:"local_customer_id"`
+	RemoteServer             *string    `json:"remote_server"`
+	RemoteBusiness           *uuid.UUID `json:"remote_business"`
+	RemoteCustomer           *uuid.UUID `json:"remote_customer"`
+	DiscountPercentPermyriad *int32     `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64     `json:"discount_amount_cents"`
+	DiscountReason           *string    `json:"discount_reason"`
+}
+
+func (q *Queries) QuoteJob(ctx context.Context, arg QuoteJobParams) (QuoteJobRow, error) {
+	row := q.db.QueryRow(ctx, quoteJob, arg.BusinessID, arg.ID)
+	var i QuoteJobRow
+	err := row.Scan(
+		&i.Name,
+		&i.State,
+		&i.UpdatedAt,
+		&i.Days,
+		&i.ChargeableDays,
+		&i.LocalCustomerID,
+		&i.RemoteServer,
+		&i.RemoteBusiness,
+		&i.RemoteCustomer,
+		&i.DiscountPercentPermyriad,
+		&i.DiscountAmountCents,
+		&i.DiscountReason,
+	)
+	return i, err
+}
+
+const rentalLines = `-- name: RentalLines :many
+SELECT l.product_id,l.quantity,p.name,p.rentable,p.day_rate_cents,
+ l.discount_percent_permyriad,l.discount_amount_cents,l.discount_reason
+FROM packing_lines l JOIN products p ON p.business_id=l.business_id AND p.id=l.product_id
+WHERE l.business_id=$1 AND l.job_id=$2 ORDER BY p.id LIMIT 101 FOR UPDATE OF p
+`
+
+type RentalLinesParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	JobID      uuid.UUID `json:"job_id"`
+}
+
+type RentalLinesRow struct {
+	ProductID                uuid.UUID `json:"product_id"`
+	Quantity                 int32     `json:"quantity"`
+	Name                     string    `json:"name"`
+	Rentable                 bool      `json:"rentable"`
+	DayRateCents             *int64    `json:"day_rate_cents"`
+	DiscountPercentPermyriad *int32    `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64    `json:"discount_amount_cents"`
+	DiscountReason           *string   `json:"discount_reason"`
+}
+
+func (q *Queries) RentalLines(ctx context.Context, arg RentalLinesParams) ([]RentalLinesRow, error) {
+	rows, err := q.db.Query(ctx, rentalLines, arg.BusinessID, arg.JobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RentalLinesRow{}
+	for rows.Next() {
+		var i RentalLinesRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.Quantity,
+			&i.Name,
+			&i.Rentable,
+			&i.DayRateCents,
+			&i.DiscountPercentPermyriad,
+			&i.DiscountAmountCents,
+			&i.DiscountReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reservations = `-- name: Reservations :many
 SELECT j.id,j.name,j.first_day::text,j.last_day::text,l.product_id,l.quantity,
  ARRAY(SELECT u.number FROM packing_picks k JOIN units u ON u.business_id=k.business_id AND u.id=k.unit_id
@@ -556,6 +867,50 @@ func (q *Queries) Reservations(ctx context.Context, arg ReservationsParams) ([]R
 	return items, nil
 }
 
+const reserveQuote = `-- name: ReserveQuote :one
+INSERT INTO quote_handovers(business_id,job_id,destination,remote_business,request_key,snapshot,state)
+VALUES($1,$2,$3,$4,$5,$6,'pending')
+ON CONFLICT(business_id,job_id) DO UPDATE SET destination=$3,remote_business=$4,request_key=$5,snapshot=$6,
+ state='pending',detail=NULL,updated_at=clock_timestamp() WHERE quote_handovers.state='rejected'
+RETURNING id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote
+`
+
+type ReserveQuoteParams struct {
+	BusinessID     uuid.UUID `json:"business_id"`
+	JobID          uuid.UUID `json:"job_id"`
+	Destination    string    `json:"destination"`
+	RemoteBusiness uuid.UUID `json:"remote_business"`
+	RequestKey     uuid.UUID `json:"request_key"`
+	Snapshot       []byte    `json:"snapshot"`
+}
+
+func (q *Queries) ReserveQuote(ctx context.Context, arg ReserveQuoteParams) (QuoteHandover, error) {
+	row := q.db.QueryRow(ctx, reserveQuote,
+		arg.BusinessID,
+		arg.JobID,
+		arg.Destination,
+		arg.RemoteBusiness,
+		arg.RequestKey,
+		arg.Snapshot,
+	)
+	var i QuoteHandover
+	err := row.Scan(
+		&i.ID,
+		&i.BusinessID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.JobID,
+		&i.Destination,
+		&i.RemoteBusiness,
+		&i.RequestKey,
+		&i.Snapshot,
+		&i.State,
+		&i.Detail,
+		&i.RemoteQuote,
+	)
+	return i, err
+}
+
 const saveJob = `-- name: SaveJob :one
 UPDATE jobs SET name=$3,place=$4,note=$5,state=$6,first_day=$7::text::date,
  last_day=$8::text::date,updated_at=clock_timestamp()
@@ -583,6 +938,73 @@ func (q *Queries) SaveJob(ctx context.Context, arg SaveJobParams) (time.Time, er
 		arg.State,
 		arg.FirstDay,
 		arg.LastDay,
+	)
+	var updated_at time.Time
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
+const setDiscounts = `-- name: SetDiscounts :one
+WITH changes AS (
+ SELECT (v->>'product_id')::uuid AS product_id,v->'discount' AS discount
+ FROM jsonb_array_elements($3::jsonb) AS v
+), updated AS (
+ UPDATE packing_lines l SET
+ discount_percent_permyriad=(c.discount->>'percent_permyriad')::integer,
+ discount_amount_cents=(c.discount->>'amount_cents')::bigint,
+ discount_reason=c.discount->>'reason'
+ FROM packing_lines p LEFT JOIN changes c ON c.product_id=p.product_id
+ WHERE l.business_id=$1 AND l.job_id=$2 AND p.business_id=l.business_id AND p.id=l.id
+ AND (c.product_id IS NOT NULL OR l.discount_reason IS NOT NULL)
+ RETURNING l.discount_reason
+)
+SELECT count(discount_reason) FROM updated
+`
+
+type SetDiscountsParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	JobID      uuid.UUID `json:"job_id"`
+	Discounts  []byte    `json:"discounts"`
+}
+
+func (q *Queries) SetDiscounts(ctx context.Context, arg SetDiscountsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, setDiscounts, arg.BusinessID, arg.JobID, arg.Discounts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const setQuote = `-- name: SetQuote :one
+UPDATE jobs SET chargeable_days=$3,local_customer_id=$4,remote_server=$5,remote_business=$6,remote_customer=$7,
+ discount_percent_permyriad=$8,discount_amount_cents=$9,discount_reason=$10,updated_at=clock_timestamp()
+WHERE business_id=$1 AND id=$2 RETURNING updated_at
+`
+
+type SetQuoteParams struct {
+	BusinessID               uuid.UUID  `json:"business_id"`
+	ID                       uuid.UUID  `json:"id"`
+	ChargeableDays           *int32     `json:"chargeable_days"`
+	LocalCustomerID          *uuid.UUID `json:"local_customer_id"`
+	RemoteServer             *string    `json:"remote_server"`
+	RemoteBusiness           *uuid.UUID `json:"remote_business"`
+	RemoteCustomer           *uuid.UUID `json:"remote_customer"`
+	DiscountPercentPermyriad *int32     `json:"discount_percent_permyriad"`
+	DiscountAmountCents      *int64     `json:"discount_amount_cents"`
+	DiscountReason           *string    `json:"discount_reason"`
+}
+
+func (q *Queries) SetQuote(ctx context.Context, arg SetQuoteParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, setQuote,
+		arg.BusinessID,
+		arg.ID,
+		arg.ChargeableDays,
+		arg.LocalCustomerID,
+		arg.RemoteServer,
+		arg.RemoteBusiness,
+		arg.RemoteCustomer,
+		arg.DiscountPercentPermyriad,
+		arg.DiscountAmountCents,
+		arg.DiscountReason,
 	)
 	var updated_at time.Time
 	err := row.Scan(&updated_at)

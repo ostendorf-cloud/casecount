@@ -95,7 +95,7 @@ func (s server) CreateProduct(w http.ResponseWriter, r *http.Request, b uuid.UUI
 		if !read(r, &v) || !fields(&v.Name, v.Manufacturer, v.Category, v.Description) || !kindOK(string(v.Tracking)) {
 			return nil, errInvalid
 		}
-		id, e := tx.CreateProduct(r.Context(), q.CreateProductParams{BusinessID: b, Name: strings.TrimSpace(v.Name), Manufacturer: val(v.Manufacturer), Category: val(v.Category), Description: val(v.Description), Tracking: string(v.Tracking)})
+		id, e := tx.CreateProduct(r.Context(), q.CreateProductParams{BusinessID: b, Rentable: val(v.Rentable), DayRateCents: v.DayRateCents, Name: strings.TrimSpace(v.Name), Manufacturer: val(v.Manufacturer), Category: val(v.Category), Description: val(v.Description), Tracking: string(v.Tracking)})
 		if e != nil {
 			return nil, e
 		}
@@ -108,7 +108,7 @@ func (s server) EditProduct(w http.ResponseWriter, r *http.Request, b, id uuid.U
 		if !read(r, &v) || v == (gen.ProductEdit{}) || !fields(v.Name, v.Manufacturer, v.Category, v.Description) || v.Tracking != nil && !kindOK(string(*v.Tracking)) {
 			return nil, errInvalid
 		}
-		e := tx.EditProduct(r.Context(), q.EditProductParams{BusinessID: b, ID: id, Name: v.Name, Manufacturer: v.Manufacturer, Category: v.Category, Description: v.Description, Tracking: (*string)(v.Tracking)})
+		e := tx.EditProduct(r.Context(), q.EditProductParams{BusinessID: b, Rentable: v.Rentable, DayRateCents: v.DayRateCents, ID: id, Name: v.Name, Manufacturer: v.Manufacturer, Category: v.Category, Description: v.Description, Tracking: (*string)(v.Tracking)})
 		if e != nil {
 			return nil, e
 		}

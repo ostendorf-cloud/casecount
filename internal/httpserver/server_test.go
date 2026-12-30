@@ -21,6 +21,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -31,33 +33,40 @@ func must(t *testing.T, e error) {
 		t.Fatal(e)
 	}
 }
-func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Config, dbtest.Cluster) {
+func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Config, dbtest.Cluster, func()) {
 	t.Helper()
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	origin := "http://" + srv.Listener.Addr().String()
-	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	cfg := config.Config{Solobill: map[uuid.UUID]config.Connection{}, Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Client: "demo", ClientSecret: config.Secret(rand.Text())}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{origin + "/v1/auth/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewServer(stub.Handler())
 	t.Cleanup(provider.Close)
 	stub.SetIssuer(provider.URL)
 	cfg.Issuer = provider.URL
-	service, e := auth.New(t.Context(), cfg, c.App, c.Accounts)
-	must(t, e)
-	mux := http.NewServeMux()
-	mux.Handle("/v1/", httpserver.New(cfg, c.App, c.Accounts, service))
-	mux.Handle("/", site)
-	srv.Config.Handler = mux
+	var current atomic.Value
+	restart := func() {
+		service, e := auth.New(t.Context(), cfg, c.App, c.Accounts)
+		must(t, e)
+		mux := http.NewServeMux()
+		api := httpserver.New(cfg, c.App, c.Accounts, service)
+		mux.Handle("/v1/", api)
+		mux.Handle("/readyz", api)
+		mux.Handle("/", site)
+		current.Store(mux)
+	}
+	restart()
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { current.Load().(*http.ServeMux).ServeHTTP(w, r) })
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return origin, stub, cfg, c
+	return origin, stub, cfg, c, restart
 }
 func claims() map[string]any {
 	return map[string]any{"email": "crew@example.org", "sub": "demo", "name": "Crew", "email_verified": true}
 }
 func TestRouter(t *testing.T) {
-	base, stub, _, cluster := fixture(t, http.NotFoundHandler())
+	base, stub, cfg, cluster, restart := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -106,7 +115,7 @@ func TestRouter(t *testing.T) {
 	for path, m := range writes {
 		request(m, path, "", 401, "unauthorized", nil)
 	}
-	for _, path := range []string{"/v1/me", products, detail, detail + "/units", detail + "/stock-changes"} {
+	for _, path := range []string{"/v1/businesses/" + random + "/customers", "/v1/businesses/" + random + "/jobs/" + random + "/quote", "/v1/me", products, detail, detail + "/units", detail + "/stock-changes"} {
 		request("GET", path, "", 401, "unauthorized", nil)
 	}
 	for _, what := range []string{"email", "email_verified", "nonce", "state", "success"} {
@@ -574,6 +583,346 @@ func TestRouter(t *testing.T) {
 		t.Fatal("invalid acknowledgment changed the draft")
 	}
 	a := save(showDraft, "confirmed", nil)
+	t.Run("recover accepted quote", func(t *testing.T) {
+		b := me.Businesses[0].Id
+		customerID := uuid.Must(uuid.NewV7())
+		quoteID := uuid.Must(uuid.NewV7())
+		var attempts []string
+		var outage atomic.Bool
+		type pause struct{ arrived, release chan struct{} }
+		var slow atomic.Pointer[pause]
+		drafts := map[string]bool{}
+		enteredAgain := make(chan struct{})
+		receipt := make(chan struct{})
+		late := make(chan struct{})
+		release := make(chan struct{})
+		entered := make(chan struct{})
+		resume := make(chan struct{})
+		var mu sync.Mutex
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if gate := slow.Load(); gate != nil && strings.HasPrefix(r.URL.Path, root+"/customers") {
+				gate.arrived <- struct{}{}
+				<-gate.release
+			}
+			if outage.Load() {
+				w.WriteHeader(503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case root + "/customers":
+				if r.URL.Query().Get("cursor") == "more" {
+					_, _ = w.Write([]byte(`{"items":[]}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{map[string]any{"id": customerID, "name": "Crew", "archived": false}, map[string]any{"archived": true}}, "next_cursor": "more"})
+			case root + "/customers/" + customerID.String():
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": customerID, "name": "Crew", "archived": false})
+			case root + "/quotes":
+				data, _ := io.ReadAll(r.Body)
+				key := r.Header.Get("Idempotency-Key")
+				var draft struct {
+					Customer uuid.UUID    `json:"customer_id"`
+					Discount gen.Discount `json:"discount"`
+					Lines    []struct {
+						VAT      int          `json:"vat_rate_permyriad"`
+						Quantity int          `json:"quantity_thousandths"`
+						Price    int          `json:"unit_price_cents"`
+						Discount gen.Discount `json:"discount"`
+					} `json:"lines"`
+				}
+				if json.Unmarshal(data, &draft) != nil || key == "" || draft.Customer != customerID || draft.Discount.Reason != "Voucher" || len(draft.Lines) != 1 || draft.Lines[0].Quantity != 4000 || draft.Lines[0].VAT != 700 || draft.Lines[0].Price != 150 || draft.Lines[0].Discount.Reason != "Team" {
+					t.Error("missing draft fields")
+				}
+				mu.Lock()
+				attempts = append(attempts, key+string(data))
+				n := len(attempts)
+				if n == 2 || n == 6 {
+					drafts[key] = true
+				}
+				mu.Unlock()
+				if n == 1 || n == 3 || n == 7 {
+					w.WriteHeader(400)
+					_, _ = w.Write([]byte(`{"code":"invalid_request"}`))
+					return
+				}
+				if n == 4 {
+					w.WriteHeader(403)
+					return
+				}
+				if n == 5 {
+					close(late)
+					select {
+					case <-release:
+					case <-time.After(4 * time.Second):
+						t.Error("late timeout")
+					}
+					w.WriteHeader(410)
+					_, _ = w.Write([]byte(`{"code":"quote_gone"}`))
+					return
+				}
+				if n == 6 {
+					close(enteredAgain)
+					select {
+					case <-receipt:
+					case <-time.After(4 * time.Second):
+						t.Error("receipt timeout")
+					}
+				}
+				if n == 2 {
+					close(entered)
+					select {
+					case <-resume:
+					case <-time.After(4 * time.Second):
+						t.Error("draft request blocked a concurrent send")
+					}
+					panic(http.ErrAbortHandler)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"quote_id": quoteID})
+			default:
+				t.Error("unexpected route")
+				http.NotFound(w, r)
+			}
+		}))
+		defer remote.Close()
+		var customer gen.Customer
+		checkCustomer := func(method, path, name string) {
+			var raw json.RawMessage
+			request(method, path, `{"name":"`+name+`"}`, 200, "", &raw)
+			must(t, json.Unmarshal(raw, &customer))
+			if strings.Contains(string(raw), "address") || strings.Contains(string(raw), "email") || customer.Name != name {
+				t.Fatal("optional contact fields must be omitted")
+			}
+		}
+		checkCustomer("POST", root+"/customers", "Crew")
+		contactPath := root + "/customers/" + customer.Id.String()
+		request("PATCH", contactPath, `{"name":"Crew","address":"Hall","email":"a@example.org"}`, 200, "", nil)
+		checkCustomer("PATCH", contactPath, "Crew A")
+		request("GET", "/v1/businesses/"+foreign.String()+"/customers", "", 404, "not_found", nil)
+		request("PATCH", root+"/customers/"+random, `{"name":"Crew"}`, 404, "not_found", nil)
+		var page gen.CustomerPage
+		request("GET", root+"/customers?search=rew", "", 200, "", &page)
+		if len(page.Items) != 1 {
+			t.Fatal("local search")
+		}
+		request("PATCH", path, `{"rentable":true,"day_rate_cents":125}`, 200, "", nil)
+		quotePath := firstPath + "/quote"
+		var review gen.Quote
+		get := func() { review = gen.Quote{}; request("GET", quotePath, "", 200, "", &review) }
+		get()
+		settings := review.Settings
+		settings.CustomerId = &customer.Id
+		settings.ChargeableDays = new(int32(2))
+		settings.Discounts = []gen.LineDiscount{{ProductId: product.Id, Discount: gen.Discount{Reason: "Team", PercentPermyriad: new(int32(1000))}}}
+		settings.Discount = &gen.Discount{Reason: "Voucher", AmountCents: new(int64(50))}
+		request("POST", quotePath, encode(settings), 200, "", &review)
+		if review.NetCents == nil || *review.NetCents != "400" {
+			t.Fatalf("net %+v", review)
+		}
+		request("POST", quotePath, encode(settings), 409, "stale_job", nil)
+		connection := config.Connection{Server: remote.URL, Business: b, Credential: config.Secret(rand.Text())}
+		cfg.Solobill[b] = connection
+		defer delete(cfg.Solobill, b)
+		settings.Version = review.Settings.Version
+		request("POST", quotePath, encode(settings), 409, "stale_job", nil)
+		page = gen.CustomerPage{}
+		request("GET", root+"/customers", "", 200, "", &page)
+		if len(page.Items) != 1 || page.NextCursor != "more" {
+			t.Fatal("remote customers")
+		}
+		var next gen.CustomerPage
+		request("GET", root+"/customers?cursor="+page.NextCursor, "", 200, "", &next)
+		if len(next.Items) != 0 || next.NextCursor != "" {
+			t.Fatal("cursor ignored")
+		}
+		outage.Store(true)
+		request("GET", root+"/customers", "", 503, "source_unavailable", nil)
+		outage.Store(false)
+		settings = review.Settings
+		settings.CustomerId = &customerID
+		settings.Server = page.Server
+		settings.BusinessId = page.BusinessId
+		request("POST", quotePath, encode(settings), 200, "", nil)
+		request("GET", firstPath, "", 200, "", &a)
+		a = save(a, "confirmed", nil)
+		get()
+		if review.NetCents == nil || *review.NetCents != "400" {
+			t.Fatal("lost discount")
+		}
+		send := func() string {
+			return encode(gen.SendQuote{Review: review, VatRatePermyriad: 1900, Overrides: []gen.VatOverride{{ProductId: product.Id, VatRatePermyriad: 700}}})
+		}
+		t.Run("slow customers", func(t *testing.T) {
+			_, err := cluster.Owner.Exec(t.Context(), "INSERT INTO business_members(business_id,user_id,role) VALUES($1,$2,'office')", foreign, me.Id)
+			must(t, err)
+			t.Cleanup(func() {
+				_, err := cluster.Owner.Exec(context.Background(), "DELETE FROM business_members WHERE business_id=$1 AND user_id=$2", foreign, me.Id)
+				must(t, err)
+			})
+			for _, name := range []string{"list", "open", "save", "send"} {
+				t.Run(name, func(t *testing.T) {
+					method, target, body, want := "GET", quotePath, "", 200
+					switch name {
+					case "list":
+						target = root + "/customers"
+					case "save":
+						method, body, want = "POST", encode(review.Settings), 409
+					case "send":
+						method, target, body, want = "POST", quotePath+"/send", send(), 409
+					}
+					n := cluster.App.Config().MaxConns
+					gate := &pause{make(chan struct{}, n), make(chan struct{})}
+					slow.Store(gate)
+					var group sync.WaitGroup
+					resume := sync.OnceFunc(func() { slow.Store(nil); close(gate.release); group.Wait() })
+					defer resume()
+					for range n {
+						group.Go(func() {
+							req, err := http.NewRequestWithContext(t.Context(), method, base+target, strings.NewReader(body))
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							req.Header.Set("Content-Type", "application/json")
+							req.Header.Set("Origin", origin)
+							req.Header.Set("X-CSRF-Token", csrf)
+							res, err := client.Do(req)
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							defer func() { _ = res.Body.Close() }()
+							if res.StatusCode != want {
+								t.Errorf("status %d want %d", res.StatusCode, want)
+							}
+							if want == 409 {
+								var problem gen.Problem
+								if json.NewDecoder(res.Body).Decode(&problem) != nil || problem.Code != "stale_job" {
+									t.Error("expected stale job")
+								}
+							}
+						})
+					}
+					deadline := time.After(3 * time.Second)
+					for range n {
+						select {
+						case <-gate.arrived:
+						case <-deadline:
+							t.Fatal("customer lookups did not all reach Solobill")
+						}
+					}
+					if got := cluster.App.Stat().AcquiredConns(); got != 0 {
+						t.Fatalf("customer lookups retained %d connections", got)
+					}
+					request("GET", "/readyz", "", 200, "", nil)
+					request("POST", other+"/customers", `{"name":"Other crew"}`, 200, "", nil)
+					request("GET", other+"/customers", "", 200, "", nil)
+					if want == 409 {
+						a = save(a, "confirmed", nil)
+					}
+					resume()
+					get()
+				})
+			}
+		})
+		request("PATCH", path, `{"day_rate_cents":150}`, 200, "", nil)
+		request("POST", quotePath+"/send", send(), 409, "stale_job", nil)
+		get()
+		request("POST", quotePath+"/send", strings.Repeat(" ", 3<<20)+send(), 400, "invalid_request", nil)
+		var result gen.Handover
+		request("POST", quotePath+"/send", send(), 200, "", &result)
+		if result.State != "rejected" {
+			t.Fatal("validation error should allow correction")
+		}
+		get()
+		data := send()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			request("POST", quotePath+"/send", data, 200, "", &result)
+		}()
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("send did not reach provider")
+		}
+		var concurrent gen.Handover
+		request("POST", quotePath+"/send", data, 200, "", &concurrent)
+		var overlapping gen.Handover
+		request("POST", quotePath+"/retry", "", 200, "", &overlapping)
+		close(resume)
+		if overlapping.State != "uncertain" {
+			t.Fatal("overlapping rejection freed pending key")
+		}
+		<-done
+		if concurrent.State != "pending" {
+			t.Fatal("second send must reuse attempt")
+		}
+		if result.State != "uncertain" {
+			t.Fatal(result.State)
+		}
+		request("PATCH", path, `{"rentable":false}`, 200, "", nil)
+		a.Review.Plan.Lines[0].Packed = new(true)
+		a = save(a, "confirmed", nil)
+		delete(cfg.Solobill, b)
+		restart()
+		request("POST", quotePath+"/retry", "", 409, "retry_unavailable", nil)
+		cfg.Solobill[b] = connection
+		restart()
+		request("POST", quotePath+"/retry", "", 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("revocation freed key")
+		}
+		replay := func() chan gen.Handover {
+			ch := make(chan gen.Handover, 1)
+			go func() {
+				var h gen.Handover
+				defer close(ch)
+				request("POST", quotePath+"/retry", "", 200, "", &h)
+				ch <- h
+			}()
+			return ch
+		}
+		wait := func(ch chan struct{}) {
+			select {
+			case <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no replay")
+			}
+		}
+		gone := replay()
+		wait(late)
+		success := replay()
+		wait(enteredAgain)
+		request("POST", quotePath+"/retry", "", 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("rejection freed key")
+		}
+		request("POST", quotePath+"/send", send(), 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("fresh send replaced attempt")
+		}
+		close(receipt)
+		result = <-success
+		close(release)
+		if h := <-gone; h.State != "succeeded" || result.State != "succeeded" {
+			t.Fatal("late failure replaced receipt")
+		}
+		restart()
+		request("POST", quotePath+"/send", send(), 200, "", &result)
+		get()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, attempt := range attempts[2:] {
+			if attempt != attempts[1] {
+				t.Fatal("replay changed")
+			}
+		}
+		if len(drafts) != 1 || len(attempts) != 7 || attempts[0][:36] == attempts[1][:36] || attempts[1] != attempts[2] || result.State != "succeeded" || result.ReviewUrl == nil || *result.ReviewUrl != remote.URL+"/de-DE/businesses/"+b.String()+"/quotes/"+quoteID.String() || !review.Handover.Changed {
+			t.Fatal("replay or status changed")
+		}
+	})
+
 	plan.FirstDay = end
 	plan.LastDay = end
 	plan.Name = "Second"
@@ -739,10 +1088,59 @@ func TestRouter(t *testing.T) {
 	large := gen.Plan{Name: "Festival", State: "draft", FirstDay: "2102-01-01", LastDay: "2102-03-01"}
 	for i := range 100 {
 		var item gen.Product
-		request("POST", products, `{"tracking":"count","name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
+		request("POST", products, `{"tracking":"count","rentable":true,"day_rate_cents":100,"name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
 		request("POST", products+"/"+item.Id.String()+"/stock-changes", `{"delta":40,"reason":"purchase"}`, 204, "", nil)
 		large.Lines = append(large.Lines, gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 1, Picks: []uuid.UUID{}})
 	}
+	t.Run("discounts follow products", func(t *testing.T) {
+		p := large
+		p.Lines = append([]gen.PackingLine{}, large.Lines[:2]...)
+		p.LastDay = "2102-01-03"
+		j := create(p)
+		endpoint := jobs + "/" + j.Id.String()
+		readQuote := func() gen.Quote {
+			var v gen.Quote
+			request("GET", endpoint+"/quote", "", 200, "", &v)
+			return v
+		}
+		v := readQuote()
+		if v.Days != 3 {
+			t.Fatal("inclusive days")
+		}
+		settings := v.Settings
+		settings.ChargeableDays = new(int32(1))
+		id := p.Lines[0].ProductId
+		settings.Discounts = []gen.LineDiscount{{ProductId: id, Discount: gen.Discount{Reason: "Demo", AmountCents: new(int64(1))}}}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		request("GET", endpoint, "", 200, "", &j)
+		lines := j.Review.Plan.Lines
+		lines[0], lines[1] = lines[1], lines[0]
+		j.Review.Plan.LastDay = "2102-01-04"
+		j = save(j, "draft", nil)
+		v = readQuote()
+		if v.Days != 1 || len(v.Settings.Discounts) != 1 || v.Settings.Discounts[0].ProductId != id {
+			t.Fatal("reorder changed settings")
+		}
+		settings = v.Settings
+		settings.ChargeableDays = nil
+		settings.Discounts = []gen.LineDiscount{}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		v = readQuote()
+		if v.Days != 4 || len(v.Settings.Discounts) != 0 {
+			t.Fatal("reset failed")
+		}
+		settings = v.Settings
+		settings.Discounts = []gen.LineDiscount{{ProductId: id, Discount: gen.Discount{Reason: "Demo", AmountCents: new(int64(1))}}}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		request("GET", endpoint, "", 200, "", &j)
+		j.Review.Plan.Lines = []gen.PackingLine{p.Lines[1]}
+		j = save(j, "draft", nil)
+		j.Review.Plan.Lines = p.Lines
+		save(j, "draft", nil)
+		if len(readQuote().Settings.Discounts) != 0 {
+			t.Fatal("removed discount returned")
+		}
+	})
 	for i := range 40 {
 		booking := large
 		booking.FirstDay = time.Date(2102, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
@@ -777,6 +1175,52 @@ func TestRouter(t *testing.T) {
 	request("PATCH", festivalPath, encode(retry), 409, "reservation_conflict", nil)
 	retry.Plan.Name = large.Name
 	request("PATCH", festivalPath, encode(retry), 200, "", nil)
+	t.Run("maximum multilingual review", func(t *testing.T) {
+		b := me.Businesses[0].Id
+		customer := uuid.New()
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case root + "/customers/" + customer.String():
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": customer, "name": "Crew", "archived": false})
+			case root + "/quotes":
+				var draft struct {
+					Lines []json.RawMessage `json:"lines"`
+				}
+				if json.NewDecoder(r.Body).Decode(&draft) != nil || len(draft.Lines) != 100 {
+					t.Error("short draft")
+				}
+				w.WriteHeader(410)
+				_, _ = w.Write([]byte(`{"code":"quote_gone"}`))
+			default:
+				t.Error("unexpected request")
+			}
+		}))
+		defer remote.Close()
+		cfg.Solobill[b] = config.Connection{Server: remote.URL, Business: b, Credential: config.Secret(rand.Text())}
+		defer delete(cfg.Solobill, b)
+		path := festivalPath + "/quote"
+		var v gen.Quote
+		request("GET", path, "", 200, "", &v)
+		settings := v.Settings
+		settings.Server = &remote.URL
+		settings.BusinessId = &b
+		settings.CustomerId = &customer
+		for _, l := range large.Lines {
+			settings.Discounts = append(settings.Discounts, gen.LineDiscount{ProductId: l.ProductId, Discount: gen.Discount{Reason: strings.Repeat("舞台🎶", 333) + "席", AmountCents: new(int64(1))}})
+		}
+		request("POST", path, encode(settings), 200, "", &v)
+		body := encode(gen.SendQuote{Review: v, VatRatePermyriad: 1900, Overrides: []gen.VatOverride{}})
+		if len(body) <= 512<<10 {
+			t.Fatal("review too small")
+		}
+		var h gen.Handover
+		request("POST", path+"/send", body, 200, "", &h)
+		if h.Detail == nil || *h.Detail != "quote_gone" || h.Retry || h.State != "uncertain" {
+			t.Fatal("deleted draft unlocked")
+		}
+		request("POST", path+"/retry", "", 409, "retry_unavailable", nil)
+	})
 	single := large
 	single.Lines = single.Lines[:1]
 	single.FirstDay, single.LastDay = "2103-01-01", "2103-01-01"
@@ -863,6 +1307,14 @@ func TestRouter(t *testing.T) {
 		request("GET", products, "", 200, "", nil)
 		request("GET", jobs, "", 200, "", nil)
 		request("GET", limitedPath, "", 200, "", nil)
+		if role != "office" {
+			request("GET", root+"/customers", "", 403, "forbidden", nil)
+			request("POST", limitedPath+"/quote/send", "{}", 403, "forbidden", nil)
+			request("GET", limitedPath+"/quote", "", 403, "forbidden", nil)
+		} else {
+			request("GET", limitedPath+"/quote", "", 200, "", nil)
+			request("POST", limitedPath+"/quote/send", `{"vat_rate_permyriad":0,"overrides":[]}`, 400, "invalid_quote", nil)
+		}
 		request("GET", root+"/invitations", "", 403, "forbidden", nil)
 		request("POST", root+"/invitations", `{"role":"office","email":"a@example.org"}`, 403, "forbidden", nil)
 		request("DELETE", root+"/invitations/"+random, "", 403, "forbidden", nil)
@@ -910,7 +1362,7 @@ func TestRouter(t *testing.T) {
 }
 
 func TestMembershipCSRF(t *testing.T) {
-	base, _, _, _ := fixture(t, http.NotFoundHandler())
+	base, _, _, _, _ := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -931,6 +1383,11 @@ func TestMembershipCSRF(t *testing.T) {
 	random := uuid.NewString()
 	writes := map[string]string{}
 	prefix := "/v1/businesses/" + random
+	writes[prefix+"/customers"] = "POST"
+	writes[prefix+"/customers/"+random] = "PATCH"
+	for _, suffix := range []string{"", "/send", "/retry"} {
+		writes[prefix+"/jobs/"+random+"/quote"+suffix] = "POST"
+	}
 	writes[prefix+"/members/"+random] = "PATCH"
 	writes[prefix+"/members/"+uuid.NewString()] = "DELETE"
 	writes[prefix+"/leave"] = "POST"

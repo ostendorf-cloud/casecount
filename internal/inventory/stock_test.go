@@ -82,7 +82,7 @@ func TestWarehouse(t *testing.T) {
 	}))
 	var job uuid.UUID
 	must(run(func(tx *q.Queries) error {
-		j, e := tx.NewJob(ctx, q.NewJobParams{BusinessID: b, Name: "Show", State: "draft", FirstDay: "2027-01-01", LastDay: "2027-01-01"})
+		j, e := tx.NewJob(ctx, q.NewJobParams{BusinessID: b, Name: "Show", State: "confirmed", FirstDay: "2027-01-01", LastDay: "2027-01-01"})
 		if e != nil {
 			return e
 		}
@@ -93,15 +93,13 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	for range 2 {
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
-	}
+	c.RollbackTo(t, 20261230010146)
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
 	_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
  INSERT INTO movement_units(business_id,movement_id,unit_id,job_id,destination,outcome,revision)
  SELECT $1,m.id,p.unit_id,$3,'out','none',1 FROM m,packing_picks p`, b, user, job)
 	must(e)
-	snapshot := func() string {
+	movementSnapshot := func() string {
 		var result string
 		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
 		return result
@@ -119,28 +117,125 @@ func TestWarehouse(t *testing.T) {
 			t.Fatalf("expected movement author policy refusal, got %v", e)
 		}
 	}
-	before := snapshot()
-	for range 4 {
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
-	}
+	movementBefore := movementSnapshot()
+	c.RollbackTo(t, 20261229163000)
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
-	if snapshot() != before {
+	if movementSnapshot() != movementBefore {
 		t.Fatal("movement rollback changed data or constraints")
 	}
+	if e = run(func(tx *q.Queries) error {
+		_, err := tx.NewCustomer(ctx, q.NewCustomerParams{BusinessID: b, Name: "Demo"})
+		return err
+	}); e == nil {
+		t.Fatal("warehouse role created a customer")
+	}
+	_, e = c.Owner.Exec(ctx, "UPDATE business_members SET role='office' WHERE business_id=$1 AND user_id=$2", b, user)
+	must(e)
+	must(run(func(tx *q.Queries) error {
+		customer, e := tx.NewCustomer(ctx, q.NewCustomerParams{BusinessID: b, Name: "Demo"})
+		if e != nil {
+			return e
+		}
+		if _, e = tx.SetQuote(ctx, q.SetQuoteParams{BusinessID: b, ID: job, LocalCustomerID: &customer.ID, ChargeableDays: new(int32(2))}); e != nil {
+			return e
+		}
+		if _, e = tx.SetDiscounts(ctx, q.SetDiscountsParams{BusinessID: b, JobID: job, Discounts: []byte(`[{"product_id":"` + u.String() + `","discount":{"amount_cents":10,"reason":"Group"}}]`)}); e != nil {
+			return e
+		}
+		if e = tx.EditProduct(ctx, q.EditProductParams{BusinessID: b, ID: u, Rentable: new(true), DayRateCents: new(int64(100))}); e != nil {
+			return e
+		}
+		_, e = tx.ReserveQuote(ctx, q.ReserveQuoteParams{BusinessID: b, JobID: job, Destination: "https://example.com", RemoteBusiness: b, RequestKey: uuid.Must(uuid.NewV7()), Snapshot: []byte("{}")})
+		return e
+	}))
+	snapshot := func() string {
+		t.Helper()
+		var data string
+		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(
+ (SELECT jsonb_agg(c) FROM local_customers c),(SELECT jsonb_agg(h) FROM quote_handovers h),
+ (SELECT jsonb_agg(j) FROM jobs j),(SELECT jsonb_agg(p ORDER BY id) FROM products p),
+ (SELECT jsonb_agg(to_jsonb(l)-'id'-'created_at'-'updated_at') FROM packing_lines l),
+ (SELECT jsonb_agg(unit_id) FROM packing_picks),
+ (SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid IN ('jobs'::regclass,'quote_handovers'::regclass,'packing_lines'::regclass,'local_customers'::regclass)),
+ (SELECT jsonb_agg(indexdef ORDER BY indexname) FROM pg_indexes WHERE schemaname='public'))::text`).Scan(&data))
+		return data
+	}
+	before := snapshot()
+	daily := func() {
+		t.Helper()
+		var free int
+		must(c.Owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM units WHERE product_id=$1 AND state='ready') - sum(l.quantity)
+ FROM jobs j JOIN packing_lines l ON j.business_id=l.business_id AND j.id=l.job_id
+ WHERE l.product_id=$1 AND j.state='confirmed' AND DATE '2027-01-01' BETWEEN first_day AND last_day`, u).Scan(&free))
+		if free != 1 {
+			t.Fatal("daily availability changed", free)
+		}
+	}
+	daily()
+	c.RollbackTo(t, 20261230032600)
+	// Keep a writer open while PostgreSQL waits for the concurrent index build.
+	writer, e := c.Owner.Begin(ctx)
+	must(e)
+	defer func() { _ = writer.Rollback(ctx) }()
+	_, e = writer.Exec(ctx, "UPDATE jobs SET name=name")
+	must(e)
+	finished := make(chan error, 1)
+	go func() { finished <- db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false) }()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var active bool
+		must(c.Owner.QueryRow(ctx, "SELECT EXISTS(SELECT FROM pg_stat_progress_create_index WHERE relid='jobs'::regclass)").Scan(&active))
+		if active {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("index build could not start alongside a writer")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	must(pgx.BeginFunc(ctx, c.Owner, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "LOCK TABLE jobs IN ROW EXCLUSIVE MODE NOWAIT")
+		return err
+	}))
+	must(writer.Commit(ctx))
+	must(<-finished)
+	c.RollbackTo(t, 20261230010148)
+	var isolated bool
+	must(c.Owner.QueryRow(ctx, `SELECT to_regclass('public.quote_handovers') IS NULL AND NOT has_schema_privilege('casecount_app','quotes_saved','USAGE') AND NOT has_schema_privilege('casecount_accounts','quotes_saved','USAGE')`).Scan(&isolated))
+	if !isolated {
+		t.Fatal("rollback exposed quotes")
+	}
+	daily()
+	_, e = c.Owner.Exec(ctx, `CREATE TEMP TABLE picks AS SELECT * FROM packing_picks;
+ WITH removed AS (DELETE FROM packing_lines RETURNING business_id,job_id,product_id,quantity,packed)
+ INSERT INTO packing_lines(business_id,job_id,product_id,quantity,packed) SELECT business_id,job_id,product_id,quantity,packed FROM removed;
+ INSERT INTO packing_picks(business_id,line_id,product_id,unit_id)
+ SELECT l.business_id,l.id,l.product_id,p.unit_id FROM packing_lines l JOIN picks p USING(business_id,product_id)`)
+	must(e)
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	daily()
+	if snapshot() != before {
+		t.Fatal("quote schema or populated data changed")
+	}
 	must(run(func(tx *q.Queries) error {
 		lines, e := tx.Lines(ctx, q.LinesParams{BusinessID: b, JobID: job})
 		if e != nil {
 			return e
 		}
-		if len(lines) != 1 || !lines[0].Packed || len(lines[0].Picks) != 1 {
+		j, e := tx.QuoteJob(ctx, q.QuoteJobParams{BusinessID: b, ID: job})
+		if e != nil || j.LocalCustomerID == nil || j.ChargeableDays == nil || *j.ChargeableDays != 2 {
+			t.Fatal("lost quote settings", e)
+		}
+		if _, e = tx.Attempt(ctx, q.AttemptParams{BusinessID: b, JobID: job}); e != nil {
+			return e
+		}
+		if len(lines) != 1 || lines[0].DiscountReason == nil || *lines[0].DiscountReason != "Group" || !lines[0].Packed || len(lines[0].Picks) != 1 {
 			t.Fatal("lost packing list")
 		}
 		rows, e := tx.Products(ctx, q.ProductsParams{BusinessID: b, PageSize: 10})
 		if e != nil {
 			return e
 		}
-		if len(rows) != 2 || rows[0].Owned != 3 || rows[0].Usable != 2 || rows[1].Owned != 1 || rows[1].Usable != 1 {
+		if len(rows) != 2 || !rows[0].Rentable || rows[0].Owned != 3 || rows[0].Usable != 2 || rows[1].Owned != 1 || rows[1].Usable != 1 {
 			t.Fatalf("stock %+v", rows)
 		}
 		for _, id := range []uuid.UUID{u, p} {
@@ -174,8 +269,11 @@ func TestWarehouse(t *testing.T) {
 	var unsafe bool
 	must(c.Owner.QueryRow(ctx, `SELECT has_table_privilege('casecount_app','jobs','DELETE')
  OR EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
- AND relname IN ('jobs','packing_lines','packing_picks','movements','movement_units','locations','containers')
+ AND relname IN ('jobs','packing_lines','packing_picks','movements','movement_units','locations','containers','local_customers','quote_handovers')
  AND (has_table_privilege('casecount_accounts',oid,'SELECT,INSERT,UPDATE,DELETE')
+ OR (relname IN ('quote_handovers','local_customers') AND
+ (has_table_privilege('casecount_app',oid,'DELETE,TRUNCATE') OR NOT has_table_privilege('casecount_app',oid,'SELECT')
+ OR NOT has_table_privilege('casecount_app',oid,'INSERT') OR NOT has_table_privilege('casecount_app',oid,'UPDATE')))
  OR relowner<>current_user::regrole))`).Scan(&unsafe))
 	if unsafe {
 		t.Fatal("unexpected planning privileges")
@@ -183,6 +281,14 @@ func TestWarehouse(t *testing.T) {
 	for _, test := range []struct{ stmt, code string }{
 		{"UPDATE movement_units SET job_id=NULL", "23514"},
 		{"UPDATE movement_units SET revision=0", "23514"},
+		{"UPDATE jobs SET chargeable_days=0", "23514"},
+		{"UPDATE jobs SET remote_server='example'", "23514"},
+		{"UPDATE jobs SET discount_reason=' '", "23514"},
+		{"UPDATE packing_lines SET discount_percent_permyriad=10", "23514"},
+		{"UPDATE products SET rentable=true,day_rate_cents=NULL", "23514"},
+		{"UPDATE quote_handovers SET state='succeeded'", "23514"},
+		{"UPDATE quote_handovers SET business_id=(SELECT id FROM businesses WHERE name='Other')", "23503"},
+		{"UPDATE local_customers SET business_id=(SELECT id FROM businesses WHERE name='Other')", "23503"},
 		{"UPDATE jobs SET name='  '", "23514"},
 		{"UPDATE jobs SET last_day=first_day-1", "23514"},
 		{"UPDATE jobs SET state='unknown'", "23514"},
@@ -207,6 +313,7 @@ func TestWarehouse(t *testing.T) {
 		}
 		for stmt, want := range map[string]int64{
 			"SELECT id FROM movements": 0, "SELECT unit_id FROM last_moves": 0, "SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
+			"SELECT id FROM local_customers": 0, "SELECT id FROM quote_handovers": 0, "UPDATE local_customers SET name='Other'": 0, "UPDATE quote_handovers SET state='rejected'": 0,
 			"SELECT id FROM users":             1,
 			"SELECT id FROM businesses":        1,
 			"SELECT id FROM business_members":  1,

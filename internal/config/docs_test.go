@@ -137,6 +137,9 @@ func TestSettingsReference(t *testing.T) {
 						flag = "required"
 					}
 				}
+				if strings.HasPrefix(key, "CASECOUNT_SOLOBILL") {
+					flag = "optional"
+				}
 				if flags[key] != flag {
 					t.Errorf("%s expected %s, got %s", key, flag, flags[key])
 				}

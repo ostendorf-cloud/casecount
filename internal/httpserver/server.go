@@ -25,8 +25,9 @@ import (
 )
 
 type server struct {
-	pool *pgxpool.Pool
-	auth *auth.Service
+	connections map[uuid.UUID]config.Connection
+	pool        *pgxpool.Pool
+	auth        *auth.Service
 }
 type principal struct{}
 
@@ -35,7 +36,7 @@ func person(r *http.Request) accounts.Account {
 }
 func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 	mux := http.NewServeMux()
-	gen.HandlerWithOptions(server{p, s}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
+	gen.HandlerWithOptions(server{c.Solobill, p, s}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
 	mux.HandleFunc("POST /v1/auth/sign-out", func(w http.ResponseWriter, r *http.Request) {
 		if s.Logout(w, r) != nil {
 			problem(w, 403, "forbidden")
@@ -151,7 +152,9 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		limit := int64(32 << 10)
 		switch pattern {
-		case "POST /v1/businesses/{business_id}/jobs",
+		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send":
+			limit = 3 << 20
+		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote", "POST /v1/businesses/{business_id}/jobs",
 			"POST /v1/businesses/{business_id}/movements",
 			"PATCH /v1/businesses/{business_id}/jobs/{job_id}",
 			"POST /v1/businesses/{business_id}/jobs/{job_id}/preview":
@@ -206,6 +209,15 @@ func fail(w http.ResponseWriter, e error) {
 		problem(w, 409, "outstanding")
 	case errors.As(e, &pg) && pg.Code == "23505":
 		problem(w, 409, "conflict")
+
+	case errors.Is(e, errSource):
+		problem(w, 503, "source_unavailable")
+	case errors.Is(e, errRetry):
+		problem(w, 409, "retry_unavailable")
+	case errors.Is(e, errQuote):
+		problem(w, 400, "invalid_quote")
+	case errors.As(e, &pg) && pg.ConstraintName == "rental_price":
+		problem(w, 400, "invalid_request")
 	case errors.Is(e, errStale):
 		problem(w, 409, "stale_job")
 	case errors.Is(e, inventory.ErrPick):
@@ -260,6 +272,11 @@ func permits(action permission, role string) bool {
 	return false
 }
 func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) {
+	result, e := s.transaction(r, b, action, fn)
+	respond(w, result, e)
+}
+
+func (s server) transaction(r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) (any, error) {
 	ctx := r.Context()
 	var result any
 	e := db.InUserTx(ctx, s.pool, person(r).ID, func(tx *q.Queries) error {
@@ -284,9 +301,20 @@ func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action 
 		result, err = fn(tx, role)
 		return err
 	})
+	return result, e
+}
+
+func respond(w http.ResponseWriter, result any, e error) {
 	if e != nil {
 		fail(w, e)
 		return
+	}
+	if after, ok := result.(func() (any, error)); ok {
+		result, e = after()
+		if e != nil {
+			fail(w, e)
+			return
+		}
 	}
 	if result == nil {
 		w.WriteHeader(204)

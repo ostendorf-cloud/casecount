@@ -22,6 +22,8 @@ Crews plan jobs, pick numbered units, mark lines packed and print packing lists.
 
 Crews nest numbered units in cases and racks, place them at warehouse locations, check them out to confirmed jobs and record partial returns. The latest movement determines whereabouts. Missing units remain outstanding. Service, early departures, extras and overdue units affect availability. Condition determines ownership and usability.
 
+Owners and office staff prepare net quotes from rentable packing lines. Chargeable days default to all job days. Overrides and discounts leave stock and reservations unchanged. A business uses local customers or selects existing customers from its configured Solobill business. Staff explicitly send a confirmed job as one draft. A manual retry uses the saved destination and request. Solobill handles validity, numbering and issue.
+
 ## What it does not do
 
 - Counted stock stays on packing lists without physical tracking.
