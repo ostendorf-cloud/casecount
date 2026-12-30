@@ -6,8 +6,10 @@ const route = useRoute()
 const path = useLocalePath()
 const confirm = route.query.confirm === '1'
 let proof = useNuxtApp().$takeInvitation()
-// The router may restore the initial fragment after plugins have run.
-if (location.hash) history.replaceState(history.state, '', location.pathname)
+if (proof) {
+  history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
+  void useRouter().replace({ path: route.path, hash: '' })
+}
 const failed = ref(!proof && !confirm)
 const busy = ref(false)
 async function accept() {

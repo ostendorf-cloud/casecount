@@ -337,6 +337,15 @@ for (const locale of ['en-US', 'de-DE'] as const) {
       await page.goto(link)
       await expect(button('accept')).toBeVisible()
       expect(Boolean(new URL(page.url()).hash)).toBe(false)
+      expect(
+        await page.evaluate(
+          (fragment) => ({
+            history: JSON.stringify(history.state).includes(fragment.slice(1)),
+            links: Array.from(document.links).some((a) => a.hash === fragment),
+          }),
+          new URL(link).hash,
+        ),
+      ).toEqual({ history: false, links: false })
       await capture(page, locale, 'join')
       await button('accept').click()
       await expect(page.getByRole('heading', { name: labels.equipment, exact: true })).toBeVisible()

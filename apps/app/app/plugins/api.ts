@@ -8,16 +8,22 @@ export default defineNuxtPlugin(async () => {
   ) {
     location.replace(location.pathname.replace('/en-US/', '/de-DE/') + location.search)
   }
-  let proof = ''
-  if (location.pathname.endsWith('/join') && location.hash) {
-    proof = location.hash.slice(1)
-    history.replaceState(history.state, '', location.pathname)
-  }
-  function takeInvitation() {
-    const value = proof
-    proof = ''
-    return value
-  }
   const settings = await $fetch<{ api_url: string; imprint_url: string; privacy_url: string }>('/config.json')
-  return { provide: { takeInvitation, api: client(settings.api_url), settings } }
+  const api = client(settings.api_url)
+  api.use({
+    async onResponse({ request, response }) {
+      if (
+        ![403, 404].includes(response.status) ||
+        !new URL(request.url).pathname.startsWith('/v1/businesses/')
+      )
+        return
+      if (location.pathname.endsWith('/account')) return
+      const { data } = await api.GET('/v1/me')
+      if (!data?.businesses.length || response.status === 403) {
+        const locale = localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US'
+        location.replace('/' + locale + '/account')
+      }
+    },
+  })
+  return { provide: { api, settings } }
 })

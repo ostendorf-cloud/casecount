@@ -31,7 +31,9 @@ const failed = ref(false)
         <NuxtLink v-if="workspace" :to="path('/jobs')">{{ t('jobs') }}</NuxtLink>
         <NuxtLink v-if="workspace" :to="path('/account')">{{ t('account') }}</NuxtLink>
         <footer>
-          <a :href="switchTo(other)" :lang="other">{{ other === 'de-DE' ? 'Deutsch' : 'English' }}</a>
+          <a :href="switchTo(other).split('#')[0]" :lang="other">{{
+            other === 'de-DE' ? 'Deutsch' : 'English'
+          }}</a>
           <UiButton
             variant="outline"
             :aria-label="t('theme')"
