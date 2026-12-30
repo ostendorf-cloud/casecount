@@ -72,11 +72,11 @@ for (const settings of [
     const browser = await chromium.launch()
     t.after(() => browser.close())
     const errors: string[] = []
-    for (const [width, locale, colorScheme] of [
-      [390, 'de-DE', 'dark'],
-      [1280, 'en-US', 'light'],
-      [1920, 'de-DE', 'light'],
-      [2560, 'en-US', 'dark'],
+    for (const [width, locale, colorScheme, preferences] of [
+      [390, 'de-DE', 'dark', ['fr', 'de-AT', 'en']],
+      [1280, 'en-US', 'light', ['en-US']],
+      [1920, 'de-DE', 'light', ['de-DE']],
+      [2560, 'en-US', 'dark', ['fr']],
     ] as const) {
       const context = await browser.newContext({
         locale,
@@ -105,7 +105,7 @@ for (const settings of [
       }
       await page.addInitScript(
         (languages) => Object.defineProperty(navigator, 'languages', { value: languages }),
-        de ? ['fr', 'de-AT', 'en'] : ['fr'],
+        preferences,
       )
       await page.goto(site + '/')
       await page.waitForURL(site + '/' + locale + '/')
@@ -136,6 +136,14 @@ for (const settings of [
       await page.getByRole('menuitemradio', { name: de ? 'English' : 'Deutsch' }).click()
       await page.waitForURL(site + '/' + (de ? 'en-US' : 'de-DE') + '/privacy**')
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(de ? 'Privacy policy' : 'Datenschutz')
+      const storage = page.locator('#local-storage')
+      await expect(storage).toContainText(
+        de ? 'browser language preferences' : 'Spracheinstellungen des Browsers',
+      )
+      assert.equal(await page.evaluate(() => localStorage.getItem('ui-locale')), de ? 'en-US' : 'de-DE')
+      await page.goto(site + '/')
+      await page.waitForURL(site + '/' + locale + '/')
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
       await context.close()
     }
     assert.deepEqual(errors, [])

@@ -25,5 +25,10 @@
   "theme": "Theme",
   "light": "Light",
   "dark": "Dark",
-  "system": "System"
+  "system": "System",
+  "storageTitle": "Local and session storage",
+  "storageTheme": "The browser saves the light or dark theme in localStorage under “ui-color-mode” for future visits. Choosing “System” removes this entry.",
+  "storageLanguage": "The language switch saves the selected language in localStorage under “ui-locale”. A link with a language code opens in that language. On each visit to the site root, the site uses the first supported language in the browser language preferences. It defaults to English if none match. The saved choice does not affect this selection.",
+  "storageSession": "The browser creates “vue-router:scroll” in sessionStorage. It records page addresses and scroll positions so that going back restores the previous position. If a script fails to load or the site has changed, the page may reload. To prevent repeated reloads, “nuxt:reload” holds the destination and an expiration time. “nuxt:reload:state” preserves the language and theme. Closing the tab clears this session data.",
+  "storageLimits": "These storage entries stay in the browser. The browser settings allow deletion of local data. This site stores and reads no other data on the device and does not use browser fingerprinting."
 }

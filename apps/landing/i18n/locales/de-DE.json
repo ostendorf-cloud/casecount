@@ -25,5 +25,10 @@
   "theme": "Darstellung",
   "light": "Hell",
   "dark": "Dunkel",
-  "system": "System"
+  "system": "System",
+  "storageTitle": "Lokaler Speicher und Sitzungsspeicher",
+  "storageTheme": "Der Browser speichert die helle oder dunkle Darstellung für spätere Besuche unter „ui-color-mode“ im lokalen Speicher (localStorage). Die Auswahl „System“ löscht den Eintrag.",
+  "storageLanguage": "Beim Sprachwechsel speichert der Browser die Auswahl unter „ui-locale“ im lokalen Speicher. Enthält die Adresse ein Sprachkürzel, öffnet sich die Seite in dieser Sprache. Bei jedem Aufruf der Startadresse ohne Sprachkürzel gilt die erste unterstützte Sprache aus den Spracheinstellungen des Browsers. Passt keine davon, erscheint die Seite auf Englisch. Die gespeicherte Auswahl hat darauf keinen Einfluss.",
+  "storageSession": "Der Browser legt im Sitzungsspeicher (sessionStorage) den Eintrag „vue-router:scroll“ an. Er speichert dort Seitenadressen und Scrollpositionen, damit beim Zurückgehen wieder derselbe Ausschnitt erscheint. Wenn ein Skript nicht lädt oder eine neue Version vorliegt, kann die Seite neu laden. Damit sich das nicht ständig wiederholt, enthält „nuxt:reload“ die Zieladresse und einen Ablaufzeitpunkt. „nuxt:reload:state“ hält Sprache und Darstellung fest. Beim Schließen des Tabs löscht der Browser diese Sitzungsdaten.",
+  "storageLimits": "Die Einträge bleiben im Browser. Lokale Daten lassen sich in den Browsereinstellungen löschen. Die Website speichert und liest keine weiteren Daten auf dem Gerät und verwendet kein Browser-Fingerprinting."
 }

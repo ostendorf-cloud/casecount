@@ -6,6 +6,7 @@ import {
   hetznerMailPlaceholder,
   selfHostingPlaceholder,
 } from '#ui/operator'
+const { t } = useI18n()
 const hosting = { selfHosting: selfHostingPlaceholder, hetznerHosting: hetznerHostingPlaceholder }
 </script>
 <template>
@@ -16,7 +17,13 @@ const hosting = { selfHosting: selfHostingPlaceholder, hetznerHosting: hetznerHo
     <LegalCloudflare :cloudflare="proxy" :locale="locale" />
     <LegalEncryption :cloudflare="proxy" :locale="locale" />
     <LegalServerLogs v-bind="hosting" :locale="locale" />
-    <LegalLocalStorage :locale="locale" />
+    <section id="local-storage" class="flex flex-col gap-3">
+      <h2 class="text-xl font-semibold">{{ t('storageTitle') }}</h2>
+      <p>{{ t('storageTheme') }}</p>
+      <p>{{ t('storageLanguage') }}</p>
+      <p>{{ t('storageSession') }}</p>
+      <p>{{ t('storageLimits') }}</p>
+    </section>
     <LegalContact :hetzner-mail="hetznerMailPlaceholder" :locale="locale" />
   </LegalFrame>
 </template>
