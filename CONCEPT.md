@@ -8,9 +8,13 @@ Before a crew packs for an event, it needs to know how much equipment it owns an
 
 The warehouse team of one event technology business shares the inventory.
 
+Owners invite members and assign access. Office plans jobs, Warehouse maintains equipment and packs jobs, and Read only can inspect both. Owners can also do all of this work.
+
 ## What it does
 
 The public introduction at [casecount.de](https://casecount.de/) shows a sample job in German and English. It links to the [private app](https://app.casecount.de/) and [documentation](https://docs.casecount.de/). It reads no warehouse data.
+
+People can leave a business or delete their Casecount account once another active owner can take over. Equipment and anonymous stock history remain. The identity provider manages its own accounts.
 
 Team members sign in, search equipment and record units or changes in quantity. They can mark a unit defective or retired. Archiving hides a type from the working list and preserves its history.
 
