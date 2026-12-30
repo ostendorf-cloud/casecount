@@ -17,11 +17,11 @@ INSERT INTO movements(business_id,client_id,created_by,action,request) VALUES($1
 `
 
 type AcceptMoveParams struct {
-	BusinessID uuid.UUID `json:"business_id"`
-	ClientID   uuid.UUID `json:"client_id"`
-	CreatedBy  uuid.UUID `json:"created_by"`
-	Action     string    `json:"action"`
-	Request    []byte    `json:"request"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	ClientID   uuid.UUID  `json:"client_id"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	Action     string     `json:"action"`
+	Request    []byte     `json:"request"`
 }
 
 func (q *Queries) AcceptMove(ctx context.Context, arg AcceptMoveParams) (uuid.UUID, error) {

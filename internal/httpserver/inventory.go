@@ -147,9 +147,6 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 		if v.State != nil && *v.State != "ready" && *v.State != "defective" && *v.State != "retired" {
 			return nil, errInvalid
 		}
-		if _, e := tx.LockWarehouse(r.Context(), b); e != nil {
-			return nil, e
-		}
 		if v.State != nil {
 			rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Ids: []uuid.UUID{id}, PageSize: 1})
 			if e != nil {

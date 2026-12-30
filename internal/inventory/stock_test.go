@@ -106,8 +106,21 @@ func TestWarehouse(t *testing.T) {
 		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
 		return result
 	}
+	for _, actor := range []*uuid.UUID{nil, &b} {
+		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
+			if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
+				return e
+			}
+			_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
+			return e
+		})
+		var pg *pgconn.PgError
+		if !errors.As(e, &pg) || pg.Code != "42501" {
+			t.Fatalf("expected movement author policy refusal, got %v", e)
+		}
+	}
 	before := snapshot()
-	for range 3 {
+	for range 4 {
 		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
 	}
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
@@ -275,7 +288,7 @@ func nestedCases(t *testing.T, size int, run func(context.Context, *q.Queries, u
 	c := dbtest.New(t)
 	ctx := t.Context()
 	user := uuid.New()
-	if err := q.New(c.App).Admit(ctx, q.AdmitParams{Person: user, Address: "team@example.org", DisplayName: "Demo"}); err != nil {
+	if _, err := c.Owner.Exec(ctx, "SELECT admit($1,$2,$3)", user, "team@example.org", "Demo"); err != nil {
 		t.Fatal(err)
 	}
 	var b uuid.UUID

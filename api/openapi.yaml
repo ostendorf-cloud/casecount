@@ -1439,7 +1439,7 @@ paths:
     post:
       operationId: "createLocation"
       summary: "Name a warehouse location"
-      description: "Name a warehouse location for the current business member."
+      description: "Name a warehouse location as an owner or warehouse member."
       tags: ["Inventory"]
       parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
       responses:
@@ -1481,7 +1481,7 @@ paths:
     post:
       operationId: "designateContainer"
       summary: "Designate a numbered case or rack"
-      description: "Designate a numbered case or rack for the current business member."
+      description: "Designate a numbered case or rack as an owner or warehouse member."
       tags: ["Inventory"]
       parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
       responses:
@@ -1560,7 +1560,7 @@ paths:
     post:
       operationId: "moveUnits"
       summary: "Record an atomic movement"
-      description: "Record an atomic movement for the current business member. Use a new client UUID for each intent. Replay the same JSON for the original receipt. HTTP 409 reused_id means different input. For stale_move refresh positions and the job before reviewing again. Checkout and return require the confirmed job ID and version. Include a job for loss of outstanding units. Pack requires a container, place requires a location. Return, restore and unpack accept an optional location. Selections expand to entire subtrees once."
+      description: "Record or replay an atomic movement as an owner or warehouse member. Use a new client UUID for each intent. Replay the same JSON for the original receipt. HTTP 409 reused_id means different input. For stale_move refresh positions and the job before reviewing again. Checkout and return require the confirmed job ID and version. Include a job for loss of outstanding units. Pack requires a container, place requires a location. Return, restore and unpack accept an optional location. Selections expand to entire subtrees once."
       tags: ["Inventory"]
       parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
       responses:

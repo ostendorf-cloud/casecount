@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"github.com/ostendorf-cloud/casecount/internal/api/gen"
 	"github.com/ostendorf-cloud/casecount/internal/auth"
 	"github.com/ostendorf-cloud/casecount/internal/config"
+	"github.com/ostendorf-cloud/casecount/internal/db"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	"github.com/ostendorf-cloud/casecount/internal/httpserver"
 	"github.com/ostendorf-cloud/casecount/internal/oidcstub"
@@ -242,6 +244,24 @@ func membership(t *testing.T, scenario string) {
 	call("POST", business+"/products", `{"name":"Cable","tracking":"count"}`, 200, &product)
 	stock := business + "/products/" + product.Id.String() + "/stock-changes"
 	call("POST", stock, `{"reason":"purchase","delta":3}`, 204, nil)
+	var receipt gen.Receipt
+	var unitID uuid.UUID
+	var movement string
+	if scenario == "lifecycle" {
+		var fixture gen.Product
+		call("POST", business+"/products", `{"name":"Mixer","tracking":"unit"}`, 200, &fixture)
+		path := business + "/products/" + fixture.Id.String() + "/units"
+		call("POST", path, `{"quantity":1}`, 204, nil)
+		var numbered gen.UnitPage
+		call("GET", path, "", 200, &numbered)
+		if len(numbered.Items) != 1 {
+			t.Fatal("expected one numbered unit")
+		}
+		unitID = numbered.Items[0].Id
+		movement = `{"client_id":"` + uuid.NewString() + `","action":"service","units":["` + unitID.String() +
+			`"],"expected":[{"id":"` + unitID.String() + `","version":"0:ready:"}]}`
+		call("POST", business+"/movements", movement, 200, &receipt)
+	}
 	target := business + "/members/" + member.Id.String()
 	client.Jar = owner
 	first := business + "/members/" + me.Id.String()
@@ -322,6 +342,31 @@ func membership(t *testing.T, scenario string) {
 	call("GET", business+"/members?limit=1", "", 200, &page)
 	if len(page.Items) != 1 || page.NextCursor == nil {
 		t.Fatal("member page")
+	}
+	if scenario == "lifecycle" {
+		for _, role := range []string{"office", "read_only"} {
+			client.Jar = owner
+			call("PATCH", target, `{"role":"`+role+`"}`, 204, nil)
+			client.Jar = guest
+			restore := `{"client_id":"` + uuid.NewString() + `","action":"restore","units":["` + unitID.String() +
+				`"],"expected":[{"id":"` + unitID.String() + `","version":"1:ready:"}]}`
+			for _, write := range []struct{ path, body string }{
+				{"/movements", movement},
+				{"/movements", restore},
+				{"/locations", `{"name":"Shelf"}`},
+				{"/containers", `{"unit_id":"` + unitID.String() + `","kind":"case"}`},
+			} {
+				var refusal gen.Problem
+				call("POST", business+write.path, write.body, 403, &refusal)
+				if refusal.Code != "forbidden" {
+					t.Fatalf("%s %s refused as %s", role, write.path, refusal.Code)
+				}
+			}
+			for _, path := range []string{"/positions", "/locations", "/containers", "/units/" + unitID.String() + "/history", "/jobs/" + uuid.NewString() + "/handover"} {
+				call("GET", business+path, "", 200, nil)
+			}
+		}
+		client.Jar = owner
 	}
 	call("PATCH", target, `{"role":"read_only"}`, 204, nil)
 	client.Jar = guest
@@ -456,5 +501,24 @@ func membership(t *testing.T, scenario string) {
 	}
 	if count != 1 {
 		t.Fatal("profile retained")
+	}
+	if scenario == "lifecycle" {
+		for pass := range 2 {
+			if pass == 1 {
+				for range 4 {
+					must(t, db.Migrate(t.Context(), c.Owner, "Demo", "crew@example.org", true))
+				}
+				must(t, db.Migrate(t.Context(), c.Owner, "Demo", "crew@example.org", false))
+			}
+			check("SELECT count(*)=1 AND bool_and(created_by IS NULL) FROM movements")
+			var replay gen.Receipt
+			call("POST", business+"/movements", movement, 200, &replay)
+			var history gen.EventPage
+			call("GET", business+"/units/"+unitID.String()+"/history", "", 200, &history)
+			if replay != receipt || len(history.Items) != 1 || history.Items[0].Id != receipt.Id ||
+				history.Items[0].Destination != "service" || history.Items[0].Revision != 1 {
+				t.Fatalf("movement history changed after deletion or rollback: %+v", history.Items)
+			}
+		}
 	}
 }

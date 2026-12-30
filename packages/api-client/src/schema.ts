@@ -536,6 +536,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List warehouse locations
+         * @description List warehouse locations for the current business member.
+         */
+        get: operations["listLocations"];
+        put?: never;
+        /**
+         * Name a warehouse location
+         * @description Name a warehouse location as an owner or warehouse member.
+         */
+        post: operations["createLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List cases and racks
+         * @description List cases and racks for the current business member.
+         */
+        get: operations["listContainers"];
+        put?: never;
+        /**
+         * Designate a numbered case or rack
+         * @description Designate a numbered case or rack as an owner or warehouse member.
+         */
+        post: operations["designateContainer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse unit whereabouts and contents
+         * @description Browse unit whereabouts and contents for the current business member.
+         */
+        get: operations["positions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List outstanding and missing units
+         * @description List outstanding and missing units for the current business member.
+         */
+        get: operations["handover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/units/{unit_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a unit history in acceptance order
+         * @description Read a unit history in acceptance order for the current business member.
+         */
+        get: operations["history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record an atomic movement
+         * @description Record or replay an atomic movement as an owner or warehouse member. Use a new client UUID for each intent. Replay the same JSON for the original receipt. HTTP 409 reused_id means different input. For stale_move refresh positions and the job before reviewing again. Checkout and return require the confirmed job ID and version. Include a job for loss of outstanding units. Pack requires a container, place requires a location. Return, restore and unpack accept an optional location. Selections expand to entire subtrees once.
+         */
+        post: operations["moveUnits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -632,6 +760,214 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "office" | "warehouse" | "read_only";
+        LocationInput: {
+            /** @example Shelf */
+            name: string;
+        };
+        Location: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example Shelf */
+            name: string;
+        };
+        Container: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            unit_id: string;
+            /**
+             * @example rack
+             * @enum {string}
+             */
+            kind: "case" | "rack";
+        };
+        Receipt: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+        };
+        Position: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            /** @example Mixer */
+            name: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            number: number;
+            /** @example ready */
+            state: string;
+            /** @example rack */
+            kind: string;
+            parents: string[];
+            /** @example 1:ready:rack */
+            version: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            revision: number;
+            /** @example warehouse */
+            destination: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            parent_id: string | null;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            job_id: string | null;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            location_id: string | null;
+            /** @example none */
+            outcome: string;
+        };
+        Event: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example place */
+            action: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-30T00:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            revision: number;
+            /** @example warehouse */
+            destination: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            parent_id: string | null;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            job_id: string | null;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            location_id: string | null;
+            /** @example none */
+            outcome: string;
+        };
+        Expectation: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example 1:ready:rack */
+            version: string;
+        };
+        Exception: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /**
+             * @example missing
+             * @enum {string}
+             */
+            outcome: "missing" | "defective";
+        };
+        Move: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            client_id: string;
+            /**
+             * @example place
+             * @enum {string}
+             */
+            action: "place" | "pack" | "unpack" | "checkout" | "return" | "service" | "restore" | "sold" | "lost";
+            units: string[];
+            /** @description One version per selected unit, descendant and target container. */
+            expected: components["schemas"]["Expectation"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            location_id?: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            container_id?: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            job_id?: string;
+            /** @example 2026-12-30T00:00:00Z */
+            job_version?: string;
+            /** @description Acknowledge every unit beyond the remaining reservation, allocating capacity by ascending unit UUID. */
+            extras?: string[];
+            exceptions?: components["schemas"]["Exception"][];
+        };
+        LocationPage: {
+            items: components["schemas"]["Location"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        ContainerPage: {
+            items: components["schemas"]["Container"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        PositionPage: {
+            items: components["schemas"]["Position"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        EventPage: {
+            items: components["schemas"]["Event"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
         /** @description Business fields for warehouse inventory. */
         Business: {
             role: components["schemas"]["Role"];
@@ -905,7 +1241,7 @@ export interface components {
              * @example shortage
              * @enum {string}
              */
-            kind: "shortage" | "duplicate" | "defective" | "retired";
+            kind: "shortage" | "service" | "missing" | "out" | "overdue" | "duplicate" | "defective" | "retired";
             /** @example 2027-01-01 */
             first_day: string;
             /** @example 2027-01-01 */
@@ -1018,7 +1354,7 @@ export interface components {
              * @example invalid_request
              * @enum {string}
              */
-            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "last_owner" | "stale_job" | "invalid_pick";
+            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "last_owner" | "stale_job" | "stale_move" | "reused_id" | "outstanding" | "invalid_move" | "invalid_pick";
             /** @example Invalid request */
             detail: string;
             /**
@@ -2609,6 +2945,380 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["Figures"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listLocations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Continue after this identifier.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+                /**
+                 * @description Maximum page size.
+                 * @example 50
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List warehouse locations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Name a warehouse location. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationInput"];
+            };
+        };
+        responses: {
+            /** @description Name a warehouse location */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainers: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Continue after this identifier.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+                /**
+                 * @description Maximum page size.
+                 * @example 50
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List cases and racks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    designateContainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Designate a numbered case or rack. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Container"];
+            };
+        };
+        responses: {
+            /** @description Designate a numbered case or rack */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Container"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    positions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Continue after this identifier.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+                /**
+                 * @description Maximum page size.
+                 * @example 50
+                 */
+                limit?: number;
+                /**
+                 * @description Include only this unit and its descendants.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                root?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browse unit whereabouts and contents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    handover: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Continue after this identifier.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+                /**
+                 * @description Maximum page size.
+                 * @example 50
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the job.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List outstanding and missing units */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    history: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Continue after this identifier.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+                /**
+                 * @description Maximum page size.
+                 * @example 50
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the unit.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read a unit history in acceptance order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    moveUnits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Record an atomic movement. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Move"];
+            };
+        };
+        responses: {
+            /** @description Record an atomic movement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            /** @description Refresh positions and job for stale_move or invalid_move. Use a fresh ID for changed input after reused_id. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Request refused */

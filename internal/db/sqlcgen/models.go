@@ -71,14 +71,14 @@ type Location struct {
 }
 
 type Movement struct {
-	ID         uuid.UUID `json:"id"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	BusinessID uuid.UUID `json:"business_id"`
-	ClientID   uuid.UUID `json:"client_id"`
-	Request    []byte    `json:"request"`
-	CreatedBy  uuid.UUID `json:"created_by"`
-	Action     string    `json:"action"`
+	ID         uuid.UUID  `json:"id"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	ClientID   uuid.UUID  `json:"client_id"`
+	Request    []byte     `json:"request"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	Action     string     `json:"action"`
 }
 
 type MovementUnit struct {

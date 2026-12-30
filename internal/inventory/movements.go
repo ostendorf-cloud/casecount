@@ -127,7 +127,7 @@ func Move(ctx context.Context, tx *q.Queries, b, user uuid.UUID, m gen.Move) (uu
 	if e != nil {
 		return uuid.Nil, e
 	}
-	id, e := tx.AcceptMove(ctx, q.AcceptMoveParams{BusinessID: b, ClientID: m.ClientId, CreatedBy: user, Action: string(a), Request: payload})
+	id, e := tx.AcceptMove(ctx, q.AcceptMoveParams{BusinessID: b, ClientID: m.ClientId, CreatedBy: &user, Action: string(a), Request: payload})
 	if e != nil {
 		return uuid.Nil, e
 	}

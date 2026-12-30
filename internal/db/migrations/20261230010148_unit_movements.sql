@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS movements (
     UNIQUE(business_id,id),
     client_id uuid NOT NULL,
     request jsonb NOT NULL,
-    created_by uuid NOT NULL REFERENCES users,
+    created_by uuid REFERENCES users ON DELETE SET NULL,
     action text NOT NULL CHECK(action IN ('place','pack','unpack','checkout','return','service','restore','sold','lost')),
     UNIQUE(business_id,client_id)
 );
@@ -66,6 +66,9 @@ DROP POLICY IF EXISTS member ON movements;
 CREATE POLICY member ON movements TO casecount_app
     USING (business_id IN (SELECT business_id FROM business_members))
     WITH CHECK (business_id IN (SELECT business_id FROM business_members));
+DROP POLICY IF EXISTS author ON movements;
+CREATE POLICY author ON movements AS RESTRICTIVE FOR INSERT TO casecount_app
+    WITH CHECK (created_by = nullif(current_setting('app.user_id',true),'')::uuid);
 GRANT SELECT, INSERT ON movements TO casecount_app;
 
 CREATE TABLE IF NOT EXISTS movement_units (

@@ -3,7 +3,7 @@
 import type { Models } from '@casecount/api-client'
 type Position = Models['Position']
 type Move = Models['Move']
-const props = defineProps<{ business: string; unit?: string; job?: string }>()
+const props = defineProps<{ business: string; canEdit: boolean; unit?: string; job?: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
 const { $api } = useNuxtApp()
@@ -65,6 +65,7 @@ const containers = computed(() => {
   )
 })
 const actions = computed<Move['action'][]>(() => {
+  if (!props.canEdit) return []
   if (props.job) return ['checkout', 'return', 'lost']
   const u = current.value
   if (!u || u.state === 'retired') return []
@@ -124,7 +125,7 @@ async function reset(keep = false) {
   exceptions.value = {}
   target.value = ''
   locationId.value = ''
-  if (props.job) {
+  if (props.job && props.canEdit) {
     const ids = new Set(outstanding.value.map((u) => u.id))
     if (action.value === 'checkout') {
       chosen.value = keep ? chosen.value.filter((id) => !ids.has(id)) : remainingPicks.value.slice(0, 100)
@@ -159,7 +160,7 @@ async function load(keep = false) {
   choices.value = []
   next.value = undefined
   parent.value = undefined
-  if (props.job) {
+  if (props.job && props.canEdit) {
     plan.value = await readPlan(props.business, props.job)
     if (plan.value.state !== 'confirmed') {
       message.value = 'stale_move'
@@ -294,7 +295,7 @@ function submit() {
     <UiButton v-if="!busy && !loaded" @click="run()">{{ t('retry') }}</UiButton>
     <fieldset v-if="loaded" :disabled="busy" class="moves">
       <div>
-        <template v-if="!job && !unit">
+        <template v-if="canEdit && !job && !unit">
           <label>{{ t('locationName') }}<input v-model="locationName" maxlength="120" /></label>
           <UiButton :disabled="!locationName.trim()" @click="addLocation">{{ t('addLocation') }}</UiButton>
         </template>
@@ -309,7 +310,10 @@ function submit() {
             >{{ t('handover') }}</NuxtLink
           >
           <p v-if="current.kind">{{ t(current.kind) }}</p>
-          <div v-else-if="current.destination === 'warehouse' && current.state !== 'retired'" class="row">
+          <div
+            v-else-if="canEdit && current.destination === 'warehouse' && current.state !== 'retired'"
+            class="row"
+          >
             <UiButton variant="outline" @click="designate('case')">{{ t('makeCase') }}</UiButton><UiButton
               variant="outline"
               @click="designate('rack')"
@@ -361,7 +365,7 @@ function submit() {
           }}</UiButton>
         </template>
       </div>
-      <div v-if="job || unit">
+      <div v-if="unit || (job && canEdit)">
         <strong>{{ t('contents', { n: tooLarge ? '…' : selected.length }) }}</strong>
         <p v-if="tooLarge" role="alert">{{ t('moveLimit') }}</p>
         <div v-for="u in tooLarge ? [] : selected" :key="u.id">
@@ -392,7 +396,7 @@ function submit() {
           >{{ verb(action) }}</UiButton
         >
       </div>
-      <div v-else>
+      <div v-else-if="!job">
         <p v-for="l in locations" :key="l.id">{{ l.name }}</p>
       </div>
     </fieldset>

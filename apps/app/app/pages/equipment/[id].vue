@@ -126,6 +126,7 @@ async function record() {
             :key="businessId"
             :business="businessId"
             :unit="unit.id"
+            :can-edit="data.canEdit"
             @changed="refetch()"
           />
           <form v-if="data.canEdit && selected && selected.id === unit.id" @submit.prevent="updateUnit">
