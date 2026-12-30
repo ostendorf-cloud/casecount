@@ -92,6 +92,25 @@ services:
       test: ["CMD", "/static-server", "healthcheck"]
       interval: 2s
       retries: 30
+  landing:
+    profiles: [app]
+    <<: *server
+    ports: ["127.0.0.1:3200:3000"]
+    image: casecount-landing:local
+    build: {context: ., dockerfile: build/landing/Containerfile}
+    environment:
+      STATIC_SERVER_LISTEN_ADDR: ":3000"
+      STATIC_SERVER_PUBLIC_URL: ${LANDING_SITE_URL:-http://127.0.0.1:3200}
+      STATIC_SERVER_VAR_OPERATOR_NAME: Example Crew
+      STATIC_SERVER_VAR_OPERATOR_STREET: Example Street 1
+      STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE: "00000"
+      STATIC_SERVER_VAR_OPERATOR_CITY: Example City
+      STATIC_SERVER_VAR_OPERATOR_EMAIL: crew@example.org
+      STATIC_SERVER_VAR_PRIVACY_SELF_HOSTING: "1"
+    healthcheck:
+      test: ["CMD", "/static-server", "healthcheck"]
+      interval: 2s
+      retries: 30
   proxy:
     profiles: [app]
     <<: *server

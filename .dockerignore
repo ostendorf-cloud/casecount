@@ -21,3 +21,5 @@
 !build/docs/build.env
 !build/docs/static-server.yaml
 **/.data
+!build/landing/build.env
+!build/landing/static-server.yaml

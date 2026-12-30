@@ -287,5 +287,59 @@
     "pnpm*",
     ".dockerignore",
     "api/**"
+  ],
+  "landing-build": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
+  ],
+  "landing-i18n": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
+  ],
+  "landing-links": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
+  ],
+  "landing-lint": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
+  ],
+  "landing-test": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
+  ],
+  "landing-typecheck": [
+    "apps/landing/**",
+    "build/landing/**",
+    "package.json",
+    "pnpm*",
+    "apps/app/package.json",
+    "packages/**",
+    ".prettierrc.json"
   ]
 }

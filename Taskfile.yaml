@@ -31,6 +31,12 @@ tasks:
       - check:go-lint
       - check:go-test
       - check:go-vuln
+      - check:landing-build
+      - check:landing-i18n
+      - check:landing-links
+      - check:landing-lint
+      - check:landing-test
+      - check:landing-typecheck
       - check:docs-build
       - check:docs-i18n
       - check:docs-links
@@ -179,6 +185,7 @@ tasks:
       - ruff check --fix .
       - ruff format .
       - gofmt -w cmd internal
+      - pnpm --dir apps/landing exec prettier --write app build server public scripts tests i18n *.ts *.mjs package.json
       - pnpm --dir apps/app exec prettier --write app tests e2e i18n *.ts *.mjs ../../packages/api-client/src/index.ts
 
   fix:license-headers:
@@ -288,6 +295,8 @@ tasks:
       - '{{.COMPOSE}} --profile app -p casecount-check up --wait --wait-timeout 120'
       - curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/config.json
       - curl -fsS http://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
+      - curl -fsS http://127.0.0.1:3200/healthz
+      - curl -fsS http://127.0.0.1:3200/en-US/privacy/ -o /dev/null
       - curl -fsSL http://127.0.0.1:3100/de-DE/guides/units -o /dev/null
 
   install:web:
@@ -306,7 +315,7 @@ tasks:
 
   build:
     desc: Build the server, stub and static sites
-    deps: [build:web, build:docs]
+    deps: [build:web, build:docs, build:landing]
     cmds:
       - go build -o .tmp/bin/ ./cmd/...
 
@@ -320,11 +329,11 @@ tasks:
       - pnpm --dir packages/api-client exec openapi-typescript ../../api/openapi.yaml -o src/schema.ts
 
   image:
-    desc: Build local API, stub, app and docs images
+    desc: Build local API, stub, app, docs and landing images
     run: once
     env: *compose-env
     cmds:
-      - '{{.COMPOSE}} --profile app build migrate oidc-stub app docs'
+      - '{{.COMPOSE}} --profile app build migrate oidc-stub app docs landing'
 
   up:
     desc: Start the local warehouse at http://127.0.0.1:3000
@@ -373,7 +382,58 @@ tasks:
   clean:
     desc: Remove local build and test output
     cmds:
-      - rm -rf .tmp apps/docs/.data apps/docs/.nuxt apps/docs/.output apps/docs/dist apps/app/.nuxt apps/app/.output apps/app/dist apps/app/test-results
+      - rm -rf .tmp apps/landing/.nuxt apps/landing/.output apps/landing/dist apps/docs/.data apps/docs/.nuxt apps/docs/.output apps/docs/dist apps/app/.nuxt apps/app/.output apps/app/dist apps/app/test-results
+
+  build:landing:
+    desc: Build the landing site as static files in apps/landing/.output/public, with the placeholders of its image
+    run: once
+    deps: [install:web]
+    dotenv: [build/landing/build.env]
+    cmds:
+      - pnpm --filter @casecount/landing exec nuxt generate
+
+  check:landing-build:
+    desc: Check the static landing and image manifest
+    deps: [build:landing]
+    cmds:
+      - static-server check --deny-source-maps --manifest build/landing/static-server.yaml apps/landing/.output/public
+
+  check:landing-i18n:
+    desc: Compare landing translations
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @casecount/landing exec node --test tests/i18n.ts
+
+  check:landing-links:
+    desc: Verify links and metadata on every landing page
+    deps: [build:landing]
+    cmds:
+      - pnpm --filter @casecount/landing exec node --test tests/links.ts
+
+  check:landing-lint:
+    desc: ESLint of the landing app
+    deps: [build:landing]
+    cmds:
+      - pnpm --filter @casecount/landing exec eslint .
+
+  check:landing-test:
+    desc: Tests of the checks and the build steps of the landing app
+    deps: [build:landing]
+    cmds:
+      - pnpm --dir apps/landing exec playwright install chromium
+      - pnpm --filter @casecount/landing exec node --test tests/*.test.ts
+
+  check:landing-typecheck:
+    desc: Type check of the scripts of the landing app
+    deps: [build:landing]
+    cmds:
+      - pnpm --filter @casecount/landing exec vue-tsc --noEmit -p .
+
+  dev:landing:
+    desc: Preview the landing site at http://127.0.0.1:3200
+    deps: [install:web]
+    cmds:
+      - pnpm --dir apps/landing exec nuxt dev
 
   build:docs:
     desc: Build the documentation site as static files in apps/docs/.output/public, with the placeholders of its image
@@ -447,7 +507,7 @@ tasks:
       - python scripts/release.py verify-release
 
   release:image:
-    desc: Build one release image (api or app) locally for amd64 and arm64 with QEMU, without pushing. Needs RELEASE_TAG and REPO_OWNER.
+    desc: Build one release image (api, app or landing) locally for amd64 and arm64 with QEMU, without pushing. Needs RELEASE_TAG and REPO_OWNER.
     vars:
       NAME: '{{.NAME | default "api"}}'
     cmds:
