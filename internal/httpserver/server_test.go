@@ -91,6 +91,12 @@ func TestRouter(t *testing.T) {
 		if out != nil {
 			must(t, json.Unmarshal(data, out))
 		}
+		if status == 405 && res.Header.Get("Allow") == "" {
+			t.Fatal("missing Allow")
+		}
+		if status == 405 && req.URL.Path == "/v1/invitation/start" && res.Header.Get("Allow") != "POST" {
+			t.Fatal("expected POST")
+		}
 		return res.Header.Get("Location")
 	}
 	random := uuid.NewString()
@@ -136,7 +142,10 @@ func TestRouter(t *testing.T) {
 	for path, m := range writes {
 		request(m, path, "", 403, "forbidden", nil)
 	}
+	request("POST", "/v1/invitation/start", "", 403, "forbidden", nil)
 	origin = base
+	request("GET", "/v1/invitation/start", "", 405, "method_not_allowed", nil)
+	request("POST", "/v1/oidc/crew/callback", "", 405, "method_not_allowed", nil)
 	request("GET", "/v1/unknown", "", 404, "not_found", nil)
 	request("POST", "/v1/me", "", 405, "method_not_allowed", nil)
 	var me gen.Me
@@ -154,6 +163,18 @@ func TestRouter(t *testing.T) {
 	var foreign uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO businesses(name) VALUES('Other') RETURNING id").Scan(&foreign))
 	request("GET", "/v1/businesses/"+foreign.String()+"/products", "", 404, "not_found", nil)
+	other := "/v1/businesses/" + foreign.String()
+	for _, suffix := range []string{"/members", "/invitations"} {
+		request("GET", other+suffix, "", 404, "not_found", nil)
+		request("DELETE", other+suffix+"/"+me.Id.String(), "", 404, "not_found", nil)
+		list := "/v1/businesses/" + me.Businesses[0].Id.String() + suffix
+		request("GET", list+"?limit=0", "", 400, "invalid_request", nil)
+		request("GET", list+"?limit=101", "", 400, "invalid_request", nil)
+		request("GET", list+"?cursor=bad", "", 400, "invalid_cursor", nil)
+	}
+	request("PATCH", other+"/members/"+me.Id.String(), `{"role":"office"}`, 404, "not_found", nil)
+	request("POST", other+"/leave", "", 404, "not_found", nil)
+	request("POST", other+"/invitations", `{"role":"office","email":"a@example.org"}`, 404, "not_found", nil)
 	var foreignProduct, foreignUnit uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO products(business_id,name,manufacturer,category,description,tracking) VALUES($1,'Reserved','','','','unit') RETURNING id", foreign).Scan(&foreignProduct))
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO units(business_id,product_id,number) VALUES($1,$2,1) RETURNING id", foreign, foreignProduct).Scan(&foreignUnit))
@@ -644,4 +665,57 @@ func TestRouter(t *testing.T) {
 	}
 	request("POST", "/v1/auth/sign-out", "", 204, "", nil)
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
+}
+
+func TestMembershipCSRF(t *testing.T) {
+	base, _, _, _ := fixture(t, http.NotFoundHandler())
+	jar, e := cookiejar.New(nil)
+	must(t, e)
+	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	call := func(method, path, origin, csrf string, want int) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, path, nil)
+		must(t, err)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("X-CSRF-Token", csrf)
+		res, err := client.Do(req)
+		must(t, err)
+		must(t, res.Body.Close())
+		if res.StatusCode != want {
+			t.Fatalf("%s %s got %d want %d", method, req.URL.Path, res.StatusCode, want)
+		}
+		return res.Header.Get("Location")
+	}
+	random := uuid.NewString()
+	writes := map[string]string{}
+	prefix := "/v1/businesses/" + random
+	writes[prefix+"/members/"+random] = "PATCH"
+	writes[prefix+"/members/"+uuid.NewString()] = "DELETE"
+	writes[prefix+"/leave"] = "POST"
+	writes[prefix+"/invitations"] = "POST"
+	writes[prefix+"/invitations/"+random] = "DELETE"
+	for _, path := range []string{"/v1/invitation/accept", "/v1/account/deletion/start", "/v1/account/deletion/confirm"} {
+		writes[path] = "POST"
+	}
+
+	for path, m := range writes {
+		call(m, base+path, base, "", 401)
+	}
+	target := call("GET", base+"/v1/auth/sign-in", "", "", 302)
+	call("GET", call("GET", target, "", "", 302), "", "", 303)
+	u, err := url.Parse(base)
+	must(t, err)
+	var csrf string
+	for _, cookie := range jar.Cookies(u) {
+		if cookie.Name == "csrf" {
+			csrf = cookie.Value
+		}
+	}
+	if csrf == "" {
+		t.Fatal("missing csrf cookie")
+	}
+	for path, m := range writes {
+		call(m, base+path, base, "", 403)
+		call(m, base+path, "https://other.example.org", csrf, 403)
+	}
 }

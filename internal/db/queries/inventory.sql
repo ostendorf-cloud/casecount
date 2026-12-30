@@ -11,6 +11,9 @@ SELECT b.id,b.name,m.role FROM businesses b JOIN business_members m ON m.busines
 -- name: Business :one
 SELECT role FROM business_members WHERE business_id=$1 AND public.active_user();
 
+-- name: TryLockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE NOWAIT;
+
 -- name: LockBusiness :one
 SELECT id FROM businesses WHERE id=$1 FOR UPDATE;
 

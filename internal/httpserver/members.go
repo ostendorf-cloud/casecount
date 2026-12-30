@@ -16,7 +16,7 @@ var errLastOwner = errors.New("last owner")
 
 func (s server) ListMembers(w http.ResponseWriter, r *http.Request, b uuid.UUID, p gen.ListMembersParams) {
 	s.do(w, r, &b, manage, func(tx *q.Queries, _ string) (any, error) {
-		after, n, e := bounds(p.Cursor, nil)
+		after, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e
 		}

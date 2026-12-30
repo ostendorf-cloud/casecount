@@ -557,6 +557,17 @@ func (q *Queries) SignIn(ctx context.Context, arg SignInParams) error {
 	return err
 }
 
+const tryLockBusiness = `-- name: TryLockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE NOWAIT
+`
+
+func (q *Queries) TryLockBusiness(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, tryLockBusiness, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const units = `-- name: Units :many
 SELECT id,number,serial_number,note,state FROM units WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4
 `

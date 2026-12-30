@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Disable this account after fresh browser authentication
-         * @description Disable this account after fresh browser authentication. Requires a current session and permission in this business.
+         * @description Disable this account after fresh browser authentication. Requires the current session, matching Origin and X-CSRF-Token, explicit confirmation and the short-lived browser challenge from fresh OIDC authentication. Available after removal. The last active owner receives 409.
          */
         post: operations["confirmDeletion"];
         delete?: never;
@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * Request fresh authentication to delete this account
-         * @description Request fresh authentication to delete this account. Requires a current session and permission in this business.
+         * @description Request fresh authentication to delete this account. Requires a current session, matching Origin and X-CSRF-Token, including after business removal. Complete fresh OIDC authentication as the same account to receive the deletion challenge.
          */
         post: operations["startDeletion"];
         delete?: never;
@@ -75,7 +75,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm the invitation attached to this session
-         * @description Confirm the invitation attached to this session. Requires a current session and permission in this business.
+         * @description Confirm the invitation attached to this session. Requires the session bound to the invitation by verified OIDC sign-in, matching Origin and X-CSRF-Token, and explicit confirmation. No existing membership is required.
          */
         post: operations["acceptInvitation"];
         delete?: never;
@@ -116,7 +116,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke an invitation
-         * @description Revoke an invitation. Requires a current session and permission in this business.
+         * @description Revoke an open invitation as an owner. Retry after a 409 if another request holds the business lock.
          */
         delete: operations["revokeInvitation"];
         options?: never;
@@ -1290,6 +1290,11 @@ export interface operations {
         parameters: {
             query?: {
                 /**
+                 * @description Maximum number of results per page. Defaults to 50.
+                 * @example 1
+                 */
+                limit?: number;
+                /**
                  * @description Last ID of the previous page.
                  * @example 019b72cd-bdce-7541-8069-78490982a211
                  */
@@ -1482,6 +1487,11 @@ export interface operations {
     listMembers: {
         parameters: {
             query?: {
+                /**
+                 * @description Maximum number of results per page. Defaults to 50.
+                 * @example 1
+                 */
+                limit?: number;
                 /**
                  * @description Last ID of the previous page.
                  * @example 019b72cd-bdce-7541-8069-78490982a211

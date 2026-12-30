@@ -42,7 +42,7 @@ paths:
     post:
       operationId: confirmDeletion
       summary: Disable this account after fresh browser authentication
-      description: Disable this account after fresh browser authentication. Requires a current session and permission in this business.
+      description: Disable this account after fresh browser authentication. Requires the current session, matching Origin and X-CSRF-Token, explicit confirmation and the short-lived browser challenge from fresh OIDC authentication. Available after removal. The last active owner receives 409.
       tags: [Authentication]
       security:
         - session: []
@@ -66,7 +66,7 @@ paths:
     post:
       operationId: startDeletion
       summary: Request fresh authentication to delete this account
-      description: Request fresh authentication to delete this account. Requires a current session and permission in this business.
+      description: Request fresh authentication to delete this account. Requires a current session, matching Origin and X-CSRF-Token, including after business removal. Complete fresh OIDC authentication as the same account to receive the deletion challenge.
       tags: [Authentication]
       security:
         - session: []
@@ -88,7 +88,7 @@ paths:
     post:
       operationId: acceptInvitation
       summary: Confirm the invitation attached to this session
-      description: Confirm the invitation attached to this session. Requires a current session and permission in this business.
+      description: Confirm the invitation attached to this session. Requires the session bound to the invitation by verified OIDC sign-in, matching Origin and X-CSRF-Token, and explicit confirmation. No existing membership is required.
       tags: [Authentication]
       security:
         - session: []
@@ -138,7 +138,7 @@ paths:
     delete:
       operationId: revokeInvitation
       summary: Revoke an invitation
-      description: Revoke an invitation. Requires a current session and permission in this business.
+      description: Revoke an open invitation as an owner. Retry after a 409 if another request holds the business lock.
       tags: [Membership]
       security:
         - session: []
@@ -212,6 +212,11 @@ paths:
           description: Identifier of the business.
           schema: {type: string, format: uuid}
           example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          description: Maximum number of results per page. Defaults to 50.
+          schema: {type: integer, format: int32, minimum: 1, maximum: 64}
+          example: 1
         - in: query
           name: cursor
           description: Last ID of the previous page.
@@ -335,6 +340,11 @@ paths:
           description: Identifier of the business.
           schema: {type: string, format: uuid}
           example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          description: Maximum number of results per page. Defaults to 50.
+          schema: {type: integer, format: int32, minimum: 1, maximum: 100}
+          example: 1
         - in: query
           name: cursor
           description: Last ID of the previous page.

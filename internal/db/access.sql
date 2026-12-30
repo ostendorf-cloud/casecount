@@ -99,7 +99,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
  SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'role',m.role)
  FROM public.business_members m JOIN public.users u ON u.id=m.user_id
  JOIN accounts_go.accounts a ON a.id=u.id AND a.deleted_at IS NULL
- WHERE m.business_id=b AND public.is_owner(b) AND u.id>after_id ORDER BY u.id LIMIT 51
+ WHERE m.business_id=b AND public.is_owner(b) AND u.id>after_id ORDER BY u.id LIMIT 101
 $$;
 
 CREATE OR REPLACE FUNCTION public.last_owner(b uuid,person uuid) RETURNS boolean

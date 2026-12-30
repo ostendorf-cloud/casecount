@@ -25,22 +25,29 @@ func (s server) InviteMember(w http.ResponseWriter, r *http.Request, b uuid.UUID
 			return nil, e
 		}
 		link, e := s.auth.Invite(r, person(r).ID, b, v, binding)
-		if e != nil {
+		if errors.Is(e, accounts.ErrInvalid) {
 			return nil, errInvalid
 		}
-		return gen.Link{Url: link}, nil
+		return gen.Link{Url: link}, e
 	})
 }
 func (s server) RevokeInvitation(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, manage, func(_ *q.Queries, _ string) (any, error) {
-		return nil, s.auth.Revoke(r, person(r).ID, b, id)
+	s.do(w, r, &b, revoke, func(tx *q.Queries, _ string) (any, error) {
+		return nil, s.auth.Revoke(r, person(r).ID, b, id, tx)
 	})
 }
 func (s server) ListInvitations(w http.ResponseWriter, r *http.Request, b uuid.UUID, p gen.ListInvitationsParams) {
 	s.do(w, r, &b, manage, func(_ *q.Queries, _ string) (any, error) {
-		result, e := s.auth.Invitations(r, person(r).ID, b, val(p.Cursor))
+		_, limit, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
-			return nil, errCursor
+			return nil, e
+		}
+		if limit > 64 {
+			return nil, errInvalid
+		}
+		result, e := s.auth.Invitations(r, person(r).ID, b, val(p.Cursor), limit)
+		if e != nil {
+			return nil, e
 		}
 		items := make([]any, 0, len(result.Items))
 		for _, i := range result.Items {
@@ -68,7 +75,7 @@ func beginFlow(w http.ResponseWriter, r *http.Request, s *auth.Service, deleting
 	}
 	target, e := s.Begin(w, r, v.Proof, deleting)
 	if e != nil {
-		problem(w, 403, "forbidden")
+		flowFailure(w, e)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -89,8 +96,15 @@ func confirmFlow(w http.ResponseWriter, r *http.Request, s *auth.Service, deleti
 		return
 	}
 	if e != nil {
-		problem(w, 403, "forbidden")
+		flowFailure(w, e)
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func flowFailure(w http.ResponseWriter, e error) {
+	if errors.Is(e, accounts.ErrInvalid) {
+		e = errForbidden
+	}
+	fail(w, e)
 }

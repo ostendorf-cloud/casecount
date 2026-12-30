@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/ostendorf-cloud/casecount/internal/api/gen"
@@ -58,6 +59,11 @@ func tlsFixture(t *testing.T, site http.Handler) (*httptest.Server, *oidcstub.St
 	return srv, stub, c, service
 }
 func TestMembership(t *testing.T) {
+	for _, scenario := range []string{"lifecycle", "failures", "revoke", "leave", "remove", "delete", "rollback"} {
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); membership(t, scenario) })
+	}
+}
+func membership(t *testing.T, scenario string) {
 	srv, stub, c, service := tlsFixture(t, http.NotFoundHandler())
 	base := srv.URL
 	client := srv.Client()
@@ -129,12 +135,91 @@ func TestMembership(t *testing.T) {
 		call("POST", path, body, 200, &link)
 		return link.Url
 	}
+	type operation struct {
+		jar                http.CookieJar
+		method, path, body string
+	}
+	race := func(x, y operation, refused int) {
+		t.Helper()
+		result := make(chan int, 2)
+		gate := make(chan struct{})
+		for _, op := range []operation{x, y} {
+			jar := op.jar
+			req, err := http.NewRequestWithContext(t.Context(), op.method, base+op.path, strings.NewReader(op.body))
+			must(t, err)
+			req.Header.Set("Origin", base)
+			req.Header.Set("Content-Type", "application/json")
+			for _, cookie := range jar.Cookies(origin) {
+				if cookie.Name == "__Host-csrf" {
+					req.Header.Set("X-CSRF-Token", cookie.Value)
+				}
+			}
+			go func() {
+				<-gate
+				actor := http.Client{Timeout: 5 * time.Second, Transport: client.Transport, Jar: jar}
+				response, err := actor.Do(req)
+				if err != nil {
+					result <- 0
+					return
+				}
+				_ = response.Body.Close()
+				result <- response.StatusCode
+			}()
+		}
+		close(gate)
+		a, z := <-result, <-result
+		if (a != 204 || z != refused) && (a != refused || z != 204) {
+			t.Fatalf("concurrent responses %d %d", a, z)
+		}
+	}
+	exec := func(query string) { t.Helper(); _, err := c.Owner.Exec(t.Context(), query); must(t, err) }
+	check := func(query string) {
+		t.Helper()
+		var ok bool
+		must(t, c.Owner.QueryRow(t.Context(), query).Scan(&ok))
+		if !ok {
+			t.Fatal(query)
+		}
+	}
 	proof := invite()
 	var open gen.InvitationPage
-	call("GET", invites, "", 200, &open)
-	call("DELETE", invites+"/"+open.Items[0].Id.String(), "", 204, nil)
-	call("POST", "/v1/invitation/start", proof, 403, nil)
-	proof = invite()
+	if scenario == "failures" {
+		call("GET", invites, "", 200, &open)
+		locked, err := c.Owner.Begin(t.Context())
+		must(t, err)
+		defer func() { _ = locked.Rollback(context.Background()) }()
+		_, err = locked.Exec(t.Context(), "SELECT id FROM businesses FOR UPDATE")
+		must(t, err)
+		call("DELETE", invites+"/"+open.Items[0].Id.String(), "", 409, nil)
+		must(t, locked.Rollback(t.Context()))
+		call("DELETE", invites+"/"+open.Items[0].Id.String(), "", 204, nil)
+		call("POST", "/v1/invitation/start", proof, 403, nil)
+		proof = invite()
+
+		client.Jar = guest
+		wrong := claims()
+		wrong["sub"] = "other"
+		wrong["email"] = "other@example.org"
+		stub.SetClaims(wrong)
+		follow(start("/v1/invitation/start", proof), 401)
+		check("SELECT count(*)=1 FROM accounts_go.accounts")
+		exec("UPDATE accounts_go.invitations SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day'")
+		call("POST", "/v1/invitation/start", proof, 403, nil)
+		client.Jar = owner
+		proof = invite()
+		call("POST", invites, `{"email":"second@example.org","role":"office"}`, 200, nil)
+		var page gen.InvitationPage
+		call("GET", invites+"?limit=1", "", 200, &page)
+		if len(page.Items) != 1 || page.NextCursor == nil {
+			t.Fatal("invitation page")
+		}
+		call("GET", invites+"?limit=65", "", 400, nil)
+		exec("REVOKE ALL ON accounts_go.invitations FROM casecount_accounts")
+		call("GET", invites, "", 500, nil)
+		call("POST", invites, `{"email":"new@example.org","role":"office"}`, 500, nil)
+		call("POST", "/v1/invitation/start", proof, 500, nil)
+		return
+	}
 	client.Jar = guest
 	values := claims()
 	values["email"] = "guest@example.org"
@@ -156,6 +241,31 @@ func TestMembership(t *testing.T) {
 	call("POST", stock, `{"reason":"purchase","delta":3}`, 204, nil)
 	target := business + "/members/" + member.Id.String()
 	client.Jar = owner
+	first := business + "/members/" + me.Id.String()
+	const confirm = `{"confirm":true}`
+	if scenario == "leave" || scenario == "remove" || scenario == "delete" {
+		call("PATCH", target, `{"role":"owner"}`, 204, nil)
+		switch scenario {
+		case "leave":
+			race(operation{owner, "POST", business + "/leave", ""}, operation{guest, "POST", business + "/leave", ""}, 409)
+		case "remove":
+			race(operation{owner, "DELETE", first, ""}, operation{guest, "DELETE", target, ""}, 409)
+		case "delete":
+			stub.SetClaims(claims())
+			follow(start("/v1/account/deletion/start", ""), 303)
+			client.Jar = guest
+			stub.SetClaims(values)
+			follow(start("/v1/account/deletion/start", ""), 303)
+			race(operation{owner, "POST", "/v1/account/deletion/confirm", confirm}, operation{guest, "POST", "/v1/account/deletion/confirm", confirm}, 409)
+		}
+		check("SELECT count(*)=1 FROM business_members m JOIN accounts_go.accounts a ON a.id=m.user_id WHERE m.role='owner' AND a.deleted_at IS NULL")
+		return
+	}
+	var page gen.MemberPage
+	call("GET", business+"/members?limit=1", "", 200, &page)
+	if len(page.Items) != 1 || page.NextCursor == nil {
+		t.Fatal("member page")
+	}
 	call("PATCH", target, `{"role":"read_only"}`, 204, nil)
 	client.Jar = guest
 	call("POST", business+"/products", `{"name":"Cable","tracking":"count"}`, 403, nil)
@@ -163,43 +273,40 @@ func TestMembership(t *testing.T) {
 	call("DELETE", target, "", 204, nil)
 	call("POST", "/v1/invitation/start", proof, 403, nil)
 	proof = invite()
+	call("GET", invites, "", 200, &open)
 	client.Jar = guest
 	follow(call("GET", "/v1/auth/sign-in", "", 302, nil), 303)
 	call("GET", business+"/products", "", 404, nil)
 	if follow(start("/v1/invitation/start", proof), 303) != "/en-US/join?confirm=1" {
 		t.Fatal("expected continuation")
 	}
-	call("POST", "/v1/invitation/accept", `{"confirm":true}`, 204, nil)
+	if scenario == "revoke" {
+		race(operation{owner, "DELETE", invites + "/" + open.Items[0].Id.String(), ""}, operation{guest, "POST", "/v1/invitation/accept", confirm}, 403)
+		check(`SELECT (uses=1 AND revoked_at IS NULL AND (SELECT count(*) FROM business_members)=2)
+            OR (uses=0 AND revoked_at IS NOT NULL AND (SELECT count(*) FROM business_members)=1)
+            FROM accounts_go.invitations ORDER BY created_at DESC LIMIT 1`)
+		return
+	}
+	if scenario == "rollback" {
+		exec("REVOKE EXECUTE ON FUNCTION grant_invitation(uuid,uuid,uuid,text,uuid) FROM casecount_accounts")
+		call("POST", "/v1/invitation/accept", confirm, 500, nil)
+		check("SELECT count(*)=1 FROM accounts_go.invitation_acceptances")
+		check("SELECT uses=0 FROM accounts_go.invitations ORDER BY created_at DESC LIMIT 1")
+		exec("GRANT EXECUTE ON FUNCTION grant_invitation(uuid,uuid,uuid,text,uuid) TO casecount_accounts")
+		exec(`UPDATE accounts_go.invitations SET payload='{}' WHERE uses=0 AND revoked_at IS NULL`)
+		call("POST", "/v1/invitation/accept", confirm, 500, nil)
+		check("SELECT count(*)=1 FROM accounts_go.invitation_acceptances")
+		check("SELECT count(*)=1 FROM business_members")
+		check("SELECT uses=0 FROM accounts_go.invitations ORDER BY created_at DESC LIMIT 1")
+		return
+	}
+	call("POST", "/v1/invitation/accept", confirm, 204, nil)
 	call("GET", business+"/products", "", 200, nil)
 	client.Jar = owner
 	call("PATCH", target, `{"role":"owner"}`, 204, nil)
-	first := business + "/members/" + me.Id.String()
-	result := make(chan int, 2)
-	for endpoint, jar := range map[string]http.CookieJar{first: owner, target: guest} {
-		req, err := http.NewRequestWithContext(t.Context(), "PATCH", base+endpoint, strings.NewReader(`{"role":"office"}`))
-		must(t, err)
-		req.Header.Set("Origin", base)
-		req.Header.Set("Content-Type", "application/json")
-		for _, cookie := range jar.Cookies(origin) {
-			if cookie.Name == "__Host-csrf" {
-				req.Header.Set("X-CSRF-Token", cookie.Value)
-			}
-		}
-		go func() {
-			actor := http.Client{Transport: client.Transport, Jar: jar}
-			response, err := actor.Do(req)
-			if err != nil {
-				result <- 0
-				return
-			}
-			_ = response.Body.Close()
-			result <- response.StatusCode
-		}()
-	}
-	a, z := <-result, <-result
-	if (a != 204 || z != 409) && (a != 409 || z != 204) {
-		t.Fatalf("concurrent demotions %d %d", a, z)
-	}
+
+	demote := `{"role":"office"}`
+	race(operation{owner, "PATCH", first, demote}, operation{guest, "PATCH", target, demote}, 409)
 	call("GET", "/v1/me", "", 200, &me)
 	if me.Businesses[0].Role == "owner" {
 		call("PATCH", target, `{"role":"owner"}`, 204, nil)
@@ -207,6 +314,17 @@ func TestMembership(t *testing.T) {
 		client.Jar = guest
 		call("PATCH", first, `{"role":"owner"}`, 204, nil)
 	}
+	client.Jar = owner
+	call("DELETE", target, "", 204, nil)
+	client.Jar = guest
+	// The continuation is idempotent, including after removal.
+	call("POST", "/v1/invitation/accept", confirm, 204, nil)
+	call("GET", business+"/products", "", 404, nil)
+	second, err := cookiejar.New(nil)
+	must(t, err)
+	client.Jar = second
+	follow(call("GET", "/v1/auth/sign-in", "", 302, nil), 303)
+	call("GET", "/v1/me", "", 200, nil)
 	client.Jar = guest
 	values["auth_time"] = 0
 	stub.SetClaims(values)
@@ -216,7 +334,12 @@ func TestMembership(t *testing.T) {
 	follow(start("/v1/account/deletion/start", ""), 303)
 	call("POST", "/v1/account/deletion/confirm", `{"confirm":true}`, 204, nil)
 	call("GET", "/v1/me", "", 401, nil)
+	client.Jar = second
+	call("GET", "/v1/me", "", 401, nil)
 	client.Jar = owner
+	stub.SetClaims(claims())
+	follow(start("/v1/account/deletion/start", ""), 303)
+	call("POST", "/v1/account/deletion/confirm", confirm, 409, nil)
 	call("POST", business+"/leave", "", 409, nil)
 	must(t, service.Cleanup(t.Context()))
 	must(t, service.Cleanup(t.Context()))

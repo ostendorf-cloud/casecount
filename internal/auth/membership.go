@@ -28,6 +28,7 @@ type scope struct {
 	business string
 }
 type appliedKey struct{}
+type revokeKey struct{}
 
 func authorize(ctx context.Context, a accounts.Account, op string, v *accounts.ManagedInvitation) bool {
 	locked, ok := ctx.Value(scopeKey{}).(scope)
@@ -36,6 +37,12 @@ func authorize(ctx context.Context, a accounts.Account, op string, v *accounts.M
 	}
 	if v.Id == uuid.Nil && op != "create" {
 		return op == "list" || op == "revoke"
+	}
+	if op == "revoke" {
+		check, ok := ctx.Value(revokeKey{}).(func() bool)
+		if !ok || !check() || v.Uses > 0 {
+			return false
+		}
 	}
 	var payload invitation
 	return (op == "list" || op == "revoke" || op == "create") && json.Unmarshal(v.Payload, &payload) == nil && payload.Business.String() == locked.business && payload.Role.Valid() && v.MaxUses == 1 && ((v.Email == nil) == (payload.Binding != uuid.Nil))
@@ -109,13 +116,29 @@ func (s *Service) Invite(r *http.Request, owner, b uuid.UUID, v gen.Invite, bind
 	}
 	return *out.Link, nil
 }
-func (s *Service) Revoke(r *http.Request, owner, b, id uuid.UUID) error {
+func (s *Service) Revoke(r *http.Request, owner, b, id uuid.UUID, tx *q.Queries) error {
 	ctx := context.WithValue(r.Context(), scopeKey{}, scope{owner, b.String()})
-	return s.service.RevokeScopedInvitation(ctx, s.value(r, "session"), r.Header.Get("X-CSRF-Token"), b.String(), id)
+	// accounts-go calls Authorize with the concrete invitation after locking it.
+	// Keep the business locked through commit, in the same order as acceptance.
+	// Never wait here since other owner requests can hold the business while acquiring the account.
+	var checkErr error
+	ctx = context.WithValue(ctx, revokeKey{}, func() bool {
+		if _, checkErr = tx.TryLockBusiness(r.Context(), b); checkErr != nil {
+			return false
+		}
+		var role string
+		role, checkErr = tx.Business(r.Context(), b)
+		return checkErr == nil && role == "owner"
+	})
+	err := s.service.RevokeScopedInvitation(ctx, s.value(r, "session"), r.Header.Get("X-CSRF-Token"), b.String(), id)
+	if checkErr != nil {
+		return checkErr
+	}
+	return err
 }
-func (s *Service) Invitations(r *http.Request, owner, b uuid.UUID, cursor string) (accounts.InvitationPage, error) {
+func (s *Service) Invitations(r *http.Request, owner, b uuid.UUID, cursor string, limit int32) (accounts.InvitationPage, error) {
 	ctx := context.WithValue(r.Context(), scopeKey{}, scope{owner, b.String()})
-	return s.service.ListScopedInvitations(ctx, s.value(r, "session"), b.String(), "open", 50, cursor)
+	return s.service.ListScopedInvitations(ctx, s.value(r, "session"), b.String(), "open", limit, cursor)
 }
 
 func (s *Service) Begin(w http.ResponseWriter, r *http.Request, proof string, deleting bool) (string, error) {

@@ -46,6 +46,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 	mux.HandleFunc("POST /v1/account/deletion/start", func(w http.ResponseWriter, r *http.Request) { beginFlow(w, r, s, true) })
 	mux.HandleFunc("POST /v1/account/deletion/confirm", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, true) })
 	mux.HandleFunc("POST /v1/invitation/accept", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, false) })
+	publicMethods := map[string]string{"/v1/invitation/start": "POST", "/v1/oidc/crew/callback": "GET"}
 	limiter := auth.NewLimiter(30, time.Minute, time.Now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -65,25 +66,31 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 				return
 			}
 		}
-		if r.Method == "POST" && r.URL.Path == "/v1/invitation/start" {
-			if r.Header.Get("Origin") != c.Public {
-				fail(w, errForbidden)
+		if method, public := publicMethods[r.URL.Path]; public {
+			if r.Method != method {
+				w.Header().Set("Allow", method)
+				problem(w, 405, "method_not_allowed")
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 4096)
-			beginFlow(w, r, s, false)
+			if method == "POST" {
+				if r.Header.Get("Origin") != c.Public {
+					fail(w, errForbidden)
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, 4096)
+				beginFlow(w, r, s, false)
+				return
+			}
+			target, e := s.Complete(w, r)
+			if e != nil {
+				problem(w, 401, "unauthorized")
+				return
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		if r.Method == "GET" {
 			switch r.URL.Path {
-			case "/v1/oidc/crew/callback":
-				target, e := s.Complete(w, r)
-				if e != nil {
-					problem(w, 401, "unauthorized")
-					return
-				}
-				http.Redirect(w, r, target, http.StatusSeeOther)
-				return
 			case "/healthz":
 				w.WriteHeader(200)
 				return
@@ -168,7 +175,16 @@ func writeProblem(w http.ResponseWriter, n int, code gen.ProblemCode, provider *
 func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError
 	var warning *warning
+	var refusal accounts.InvitationError
 	switch {
+	case errors.Is(e, accounts.ErrUnauthorized):
+		problem(w, 401, "unauthorized")
+	case errors.Is(e, accounts.ErrLimited):
+		problem(w, 429, "forbidden")
+	case errors.Is(e, accounts.ErrConflict), errors.As(e, &pg) && pg.Code == "55P03":
+		problem(w, 409, "conflict")
+	case errors.Is(e, accounts.ErrForbidden), errors.Is(e, accounts.ErrFreshAuthenticationRequired), errors.As(e, &refusal):
+		problem(w, 403, "forbidden")
 	case errors.Is(e, errLastOwner):
 		problem(w, 409, "last_owner")
 	case errors.Is(e, errForbidden):
@@ -210,6 +226,7 @@ const (
 	equipment
 	editJob
 	manage
+	revoke
 	leave
 )
 
@@ -221,7 +238,7 @@ func permits(action permission, role string) bool {
 	}
 	switch role {
 	case "owner":
-		return action == view || action == equipment || action == editJob || action == manage
+		return action == view || action == equipment || action == editJob || action == manage || action == revoke
 	case "warehouse":
 		return action == view || action == equipment || action == editJob
 	case "office":
@@ -238,7 +255,7 @@ func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action 
 		var role string
 		var err error
 		if b != nil {
-			if action != view {
+			if action != view && action != revoke {
 				if _, err = tx.LockBusiness(ctx, *b); err != nil {
 					return err
 				}
