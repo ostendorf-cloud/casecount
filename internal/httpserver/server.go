@@ -272,6 +272,11 @@ func permits(action permission, role string) bool {
 	return false
 }
 func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) {
+	result, e := s.transaction(r, b, action, fn)
+	respond(w, result, e)
+}
+
+func (s server) transaction(r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) (any, error) {
 	ctx := r.Context()
 	var result any
 	e := db.InUserTx(ctx, s.pool, person(r).ID, func(tx *q.Queries) error {
@@ -296,6 +301,10 @@ func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action 
 		result, err = fn(tx, role)
 		return err
 	})
+	return result, e
+}
+
+func respond(w http.ResponseWriter, result any, e error) {
 	if e != nil {
 		fail(w, e)
 		return

@@ -64,30 +64,32 @@ func (s server) ListCustomers(w http.ResponseWriter, r *http.Request, b uuid.UUI
 		c := s.connections[b]
 		out := gen.CustomerPage{Items: []gen.Customer{}}
 		if c.Server != "" {
-			_, n, e := bounds(nil, p.Limit)
-			if e != nil || val(p.Search) != "" || len(val(p.Cursor)) > 512 {
-				return nil, errInvalid
-			}
-			var page struct {
-				Items []contact
-				Next  string `json:"next_cursor"`
-			}
-			path := "/customers?limit=" + strconv.Itoa(int(n))
-			if p.Cursor != nil {
-				path += "&cursor=" + url.QueryEscape(*p.Cursor)
-			}
-			if (solobill{c}).request(r.Context(), path, uuid.Nil, nil, &page) != 200 || page.Items == nil {
-				return nil, errSource
-			}
-			out.Server = &c.Server
-			out.BusinessId = &c.Business
-			out.NextCursor = page.Next
-			for _, v := range page.Items {
-				if v.Archived != nil && !*v.Archived {
-					out.Items = append(out.Items, v.Customer)
+			return func() (any, error) {
+				_, n, e := bounds(nil, p.Limit)
+				if e != nil || val(p.Search) != "" || len(val(p.Cursor)) > 512 {
+					return nil, errInvalid
 				}
-			}
-			return out, nil
+				var page struct {
+					Items []contact
+					Next  string `json:"next_cursor"`
+				}
+				path := "/customers?limit=" + strconv.Itoa(int(n))
+				if p.Cursor != nil {
+					path += "&cursor=" + url.QueryEscape(*p.Cursor)
+				}
+				if (solobill{c}).request(r.Context(), path, uuid.Nil, nil, &page) != 200 || page.Items == nil {
+					return nil, errSource
+				}
+				out.Server = &c.Server
+				out.BusinessId = &c.Business
+				out.NextCursor = page.Next
+				for _, v := range page.Items {
+					if v.Archived != nil && !*v.Archived {
+						out.Items = append(out.Items, v.Customer)
+					}
+				}
+				return out, nil
+			}, nil
 		}
 		id, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
@@ -130,7 +132,7 @@ func (s server) customer(w http.ResponseWriter, r *http.Request, b uuid.UUID, id
 		return gen.Customer{Id: row.ID, Name: row.Name, Address: row.Address, Email: row.Email}, e
 	})
 }
-func (s solobill) selected(ctx context.Context, tx *q.Queries, b uuid.UUID, v gen.QuoteSettings) (*gen.Customer, error) {
+func (s solobill) lookup(ctx context.Context, v gen.QuoteSettings) (*gen.Customer, error) {
 	if v.CustomerId == nil {
 		if v.Server != nil || v.BusinessId != nil {
 			return nil, errInvalid
@@ -141,8 +143,7 @@ func (s solobill) selected(ctx context.Context, tx *q.Queries, b uuid.UUID, v ge
 		if v.Server != nil || v.BusinessId != nil {
 			return nil, errStale
 		}
-		row, e := tx.Customer(ctx, q.CustomerParams{BusinessID: b, ID: *v.CustomerId})
-		return &gen.Customer{Id: row.ID, Name: row.Name, Address: row.Address, Email: row.Email}, e
+		return nil, nil
 	}
 	if val(v.Server) != s.Server || val(v.BusinessId) != s.Business {
 		return nil, errStale
@@ -152,4 +153,14 @@ func (s solobill) selected(ctx context.Context, tx *q.Queries, b uuid.UUID, v ge
 		return nil, errSource
 	}
 	return &customer.Customer, nil
+}
+
+func (s solobill) checkBinding(v gen.QuoteSettings, customer *gen.Customer) error {
+	if v.CustomerId == nil && v.Server == nil && v.BusinessId == nil && customer == nil {
+		return nil
+	}
+	if customer == nil || v.CustomerId == nil || *v.CustomerId != customer.Id || val(v.Server) != s.Server || val(v.BusinessId) != s.Business {
+		return errStale
+	}
+	return nil
 }

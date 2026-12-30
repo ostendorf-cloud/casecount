@@ -99,6 +99,28 @@ func (s server) RetryQuote(w http.ResponseWriter, r *http.Request, b, id uuid.UU
 func (s server) handover(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, retry bool) {
 	ctx := r.Context()
 	c := solobill{s.connections[b]}
+	var in struct {
+		gen.SendQuote
+		Rate *gen.SendQuoteVatRatePermyriad `json:"vat_rate_permyriad"`
+	}
+	var customer *gen.Customer
+	if !retry {
+		settings, status, err := s.quoteSource(r, b, id, true)
+		if err != nil || status != nil {
+			respond(w, status, err)
+			return
+		}
+		if !read(r, &in) || in.Rate == nil {
+			fail(w, errInvalid)
+			return
+		}
+		in.VatRatePermyriad = *in.Rate
+		customer, err = c.lookup(ctx, settings)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	s.do(w, r, &b, editJob, func(tx *q.Queries, role string) (any, error) {
 		if role == "warehouse" {
 			return nil, errForbidden
@@ -125,14 +147,6 @@ func (s server) handover(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 			if retry {
 				return nil, errRetry
 			}
-			var in struct {
-				gen.SendQuote
-				Rate *gen.SendQuoteVatRatePermyriad `json:"vat_rate_permyriad"`
-			}
-			if !read(r, &in) || in.Rate == nil {
-				return nil, errInvalid
-			}
-			in.VatRatePermyriad = *in.Rate
 			v, state, e := preview(ctx, tx, b, id)
 			if e != nil {
 				return nil, e
@@ -140,8 +154,8 @@ func (s server) handover(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 			if state != "confirmed" || c.Server == "" {
 				return nil, errQuote
 			}
-			v.Customer, e = c.selected(ctx, tx, b, v.Settings)
-			if e != nil {
+			v.Customer = customer
+			if e = c.checkBinding(v.Settings, customer); e != nil {
 				return nil, e
 			}
 			in.Review.Handover = nil

@@ -80,17 +80,55 @@ func calculate(v *gen.Quote, rows []q.RentalLinesRow) {
 		v.NetCents = &x
 	}
 }
+func quoteSettings(j q.QuoteJobRow) gen.QuoteSettings {
+	settings := gen.QuoteSettings{
+		Version: j.UpdatedAt.UTC().Format(time.RFC3339Nano), ChargeableDays: j.ChargeableDays, CustomerId: j.LocalCustomerID, Server: j.RemoteServer, BusinessId: j.RemoteBusiness, Discounts: []gen.LineDiscount{},
+		Discount: discount(j.DiscountPercentPermyriad, j.DiscountAmountCents, j.DiscountReason)}
+	if j.RemoteCustomer != nil {
+		settings.CustomerId = j.RemoteCustomer
+	}
+	return settings
+}
+
+// Read only the job before contacting Solobill. The write transaction
+// checks access again and rebuilds the preview under lock.
+func (s server) quoteSource(r *http.Request, b, id uuid.UUID, send bool) (gen.QuoteSettings, *gen.Handover, error) {
+	ctx := r.Context()
+	var settings gen.QuoteSettings
+	var status *gen.Handover
+	_, err := s.transaction(r, &b, view, func(tx *q.Queries, role string) (any, error) {
+		if role != "owner" && role != "office" {
+			return nil, errForbidden
+		}
+		if send {
+			h, err := tx.Attempt(ctx, q.AttemptParams{BusinessID: b, JobID: id})
+			if err == nil && h.State != "rejected" {
+				status = new(solobill{s.connections[b]}.status(h, nil))
+				return nil, nil
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+		}
+		job, err := tx.QuoteJob(ctx, q.QuoteJobParams{BusinessID: b, ID: id})
+		if err != nil {
+			return nil, err
+		}
+		if send && (job.State != "confirmed" || s.connections[b].Server == "") {
+			return nil, errQuote
+		}
+		settings = quoteSettings(job)
+		return nil, nil
+	})
+	return settings, status, err
+}
+
 func preview(ctx context.Context, tx *q.Queries, b, id uuid.UUID) (gen.Quote, string, error) {
 	j, e := tx.QuoteJob(ctx, q.QuoteJobParams{BusinessID: b, ID: id})
 	if e != nil {
 		return gen.Quote{}, "", e
 	}
-	v := gen.Quote{Subject: j.Name, Days: j.Days, Lines: []gen.Rental{}, Settings: gen.QuoteSettings{
-		Version: j.UpdatedAt.UTC().Format(time.RFC3339Nano), ChargeableDays: j.ChargeableDays, CustomerId: j.LocalCustomerID, Server: j.RemoteServer, BusinessId: j.RemoteBusiness, Discounts: []gen.LineDiscount{},
-		Discount: discount(j.DiscountPercentPermyriad, j.DiscountAmountCents, j.DiscountReason)}}
-	if j.RemoteCustomer != nil {
-		v.Settings.CustomerId = j.RemoteCustomer
-	}
+	v := gen.Quote{Subject: j.Name, Days: j.Days, Lines: []gen.Rental{}, Settings: quoteSettings(j)}
 	if j.ChargeableDays != nil {
 		v.Days = *j.ChargeableDays
 	}
@@ -113,6 +151,28 @@ func (s server) quote(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, s
 	}
 	ctx := r.Context()
 	c := solobill{s.connections[b]}
+	var input gen.QuoteSettings
+	var customer *gen.Customer
+	if save {
+		settings, _, err := s.quoteSource(r, b, id, false)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if !read(r, &input) || input.Discounts == nil || !validDiscount(input.Discount) || input.ChargeableDays != nil && *input.ChargeableDays <= 0 {
+			fail(w, errInvalid)
+			return
+		}
+		if input.Version != settings.Version {
+			fail(w, errStale)
+			return
+		}
+		customer, err = c.lookup(ctx, input)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	s.do(w, r, &b, action, func(tx *q.Queries, role string) (any, error) {
 		if role != "owner" && role != "office" {
 			return nil, errForbidden
@@ -122,10 +182,6 @@ func (s server) quote(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, s
 			return nil, e
 		}
 		if save {
-			var input gen.QuoteSettings
-			if !read(r, &input) || input.Discounts == nil || !validDiscount(input.Discount) || input.ChargeableDays != nil && *input.ChargeableDays <= 0 {
-				return nil, errInvalid
-			}
 			if input.Version != v.Settings.Version {
 				return nil, errStale
 			}
@@ -137,18 +193,34 @@ func (s server) quote(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, s
 				return nil, e
 			}
 		}
-		v.Customer, e = c.selected(ctx, tx, b, v.Settings)
-		if e != nil && save {
-			return nil, e
+		if c.Server == "" {
+			if v.Settings.CustomerId != nil && v.Settings.Server == nil {
+				row, err := tx.Customer(ctx, q.CustomerParams{BusinessID: b, ID: *v.Settings.CustomerId})
+				if err != nil {
+					return nil, err
+				}
+				v.Customer = &gen.Customer{Id: row.ID, Name: row.Name, Address: row.Address, Email: row.Email}
+			}
+		} else if save {
+			if err := c.checkBinding(v.Settings, customer); err != nil {
+				return nil, err
+			}
+			v.Customer = customer
 		}
 		h, e := tx.Attempt(ctx, q.AttemptParams{BusinessID: b, JobID: id})
-		if e == nil {
-			status := c.status(h, &v)
-			v.Handover = &status
-		} else if !errors.Is(e, pgx.ErrNoRows) {
+		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return nil, e
 		}
-		return v, nil
+		return func() (any, error) {
+			if !save && c.Server != "" {
+				v.Customer, _ = c.lookup(ctx, v.Settings)
+			}
+			if e == nil {
+				status := c.status(h, &v)
+				v.Handover = &status
+			}
+			return v, nil
+		}, nil
 	})
 }
 func saveSettings(ctx context.Context, tx *q.Queries, b, id uuid.UUID, input gen.QuoteSettings) error {

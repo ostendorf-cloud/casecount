@@ -50,7 +50,9 @@ func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Co
 		service, e := auth.New(t.Context(), cfg, c.App, c.Accounts)
 		must(t, e)
 		mux := http.NewServeMux()
-		mux.Handle("/v1/", httpserver.New(cfg, c.App, c.Accounts, service))
+		api := httpserver.New(cfg, c.App, c.Accounts, service)
+		mux.Handle("/v1/", api)
+		mux.Handle("/readyz", api)
 		mux.Handle("/", site)
 		current.Store(mux)
 	}
@@ -587,6 +589,8 @@ func TestRouter(t *testing.T) {
 		quoteID := uuid.Must(uuid.NewV7())
 		var attempts []string
 		var outage atomic.Bool
+		type pause struct{ arrived, release chan struct{} }
+		var slow atomic.Pointer[pause]
 		drafts := map[string]bool{}
 		enteredAgain := make(chan struct{})
 		receipt := make(chan struct{})
@@ -596,6 +600,10 @@ func TestRouter(t *testing.T) {
 		resume := make(chan struct{})
 		var mu sync.Mutex
 		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if gate := slow.Load(); gate != nil && strings.HasPrefix(r.URL.Path, root+"/customers") {
+				gate.arrived <- struct{}{}
+				<-gate.release
+			}
 			if outage.Load() {
 				w.WriteHeader(503)
 				return
@@ -744,6 +752,79 @@ func TestRouter(t *testing.T) {
 		send := func() string {
 			return encode(gen.SendQuote{Review: review, VatRatePermyriad: 1900, Overrides: []gen.VatOverride{{ProductId: product.Id, VatRatePermyriad: 700}}})
 		}
+		t.Run("slow customers", func(t *testing.T) {
+			_, err := cluster.Owner.Exec(t.Context(), "INSERT INTO business_members(business_id,user_id,role) VALUES($1,$2,'office')", foreign, me.Id)
+			must(t, err)
+			t.Cleanup(func() {
+				_, err := cluster.Owner.Exec(context.Background(), "DELETE FROM business_members WHERE business_id=$1 AND user_id=$2", foreign, me.Id)
+				must(t, err)
+			})
+			for _, name := range []string{"list", "open", "save", "send"} {
+				t.Run(name, func(t *testing.T) {
+					method, target, body, want := "GET", quotePath, "", 200
+					switch name {
+					case "list":
+						target = root + "/customers"
+					case "save":
+						method, body, want = "POST", encode(review.Settings), 409
+					case "send":
+						method, target, body, want = "POST", quotePath+"/send", send(), 409
+					}
+					n := cluster.App.Config().MaxConns
+					gate := &pause{make(chan struct{}, n), make(chan struct{})}
+					slow.Store(gate)
+					var group sync.WaitGroup
+					resume := sync.OnceFunc(func() { slow.Store(nil); close(gate.release); group.Wait() })
+					defer resume()
+					for range n {
+						group.Go(func() {
+							req, err := http.NewRequestWithContext(t.Context(), method, base+target, strings.NewReader(body))
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							req.Header.Set("Content-Type", "application/json")
+							req.Header.Set("Origin", origin)
+							req.Header.Set("X-CSRF-Token", csrf)
+							res, err := client.Do(req)
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							defer func() { _ = res.Body.Close() }()
+							if res.StatusCode != want {
+								t.Errorf("status %d want %d", res.StatusCode, want)
+							}
+							if want == 409 {
+								var problem gen.Problem
+								if json.NewDecoder(res.Body).Decode(&problem) != nil || problem.Code != "stale_job" {
+									t.Error("expected stale job")
+								}
+							}
+						})
+					}
+					deadline := time.After(3 * time.Second)
+					for range n {
+						select {
+						case <-gate.arrived:
+						case <-deadline:
+							t.Fatal("customer lookups did not all reach Solobill")
+						}
+					}
+					if got := cluster.App.Stat().AcquiredConns(); got != 0 {
+						t.Fatalf("customer lookups retained %d connections", got)
+					}
+					request("GET", "/readyz", "", 200, "", nil)
+					request("POST", other+"/customers", `{"name":"Other crew"}`, 200, "", nil)
+					request("GET", other+"/customers", "", 200, "", nil)
+					if want == 409 {
+						a = save(a, "confirmed", nil)
+					}
+					resume()
+					get()
+				})
+			}
+		})
 		request("PATCH", path, `{"day_rate_cents":150}`, 200, "", nil)
 		request("POST", quotePath+"/send", send(), 409, "stale_job", nil)
 		get()
