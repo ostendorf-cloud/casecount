@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: Elastic-2.0
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+async function capture(page: Page, locale: string, name: string) {
+  const initial = page.viewportSize()
+  if (!process.env.CASECOUNT_PICTURES) return
+  for (const width of [390, 1280, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.screenshot({
+      path: process.env.CASECOUNT_PICTURES + '/' + locale + '-' + name + '-' + width + '.png',
+      fullPage: true,
+    })
+  }
+  if (initial) await page.setViewportSize(initial)
+}
 test.use({ timezoneId: 'America/New_York' })
 test('warehouse through the real API', async ({ page }) => {
   const base = process.env.CASECOUNT_TEST_URL!
@@ -169,6 +181,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await label('delta').fill('12')
     await button('change').click()
     await expect(page.getByText(/\+12/)).toBeVisible()
+    await capture(page, locale, 'stock')
     await page.getByRole('link', { name: labels.jobs, exact: true }).click()
     await expect(button('newJob')).toBeVisible()
     await expect(label('firstDay')).toHaveValue('2025-01-15')
@@ -244,6 +257,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(page.getByText(labels.saved, { exact: true })).toBeVisible()
     await page.reload()
     await expect(page.getByRole('checkbox')).toBeChecked()
+    await capture(page, locale, 'packing')
     await page.emulateMedia({ media: 'print' })
     await expect(page.locator('aside')).toBeHidden()
     await expect(button('save')).toBeHidden()
@@ -291,5 +305,53 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.goto(job)
     await button('cancelJob').click()
     await expect(button('reopen')).toBeVisible()
+  })
+}
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test('team access ' + locale, async ({ page, context }) => {
+    const base = process.env.CASECOUNT_TEST_URL!
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const id = 'crew-' + locale.toLowerCase()
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    await page.goto(base + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await expect(button('add')).toBeVisible()
+    await page.goto(base + '/' + locale + '/account')
+    await page.getByLabel(labels.email).fill(id + '@example.org')
+    const response = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/invitations'),
+    )
+    await button('invite').click()
+    await response
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
+    await button('copy').click()
+    await expect(page.getByText(labels.copied)).toBeVisible()
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+    await expect(button('revoke').first()).toBeVisible()
+    await capture(page, locale, 'team')
+    await context.clearCookies()
+    await page.request.post(base + '/fixture/' + id)
+    try {
+      await page.goto(link)
+      await expect(button('accept')).toBeVisible()
+      expect(Boolean(new URL(page.url()).hash)).toBe(false)
+      await capture(page, locale, 'join')
+      await button('accept').click()
+      await expect(page.getByRole('heading', { name: labels.equipment, exact: true })).toBeVisible()
+      await expect(button('add')).toHaveCount(0)
+      await capture(page, locale, 'equipment')
+      await page.goto(base + '/' + locale + '/jobs')
+      await expect(page.getByRole('heading', { name: labels.jobs, exact: true })).toBeVisible()
+      await expect(button('newJob')).toHaveCount(0)
+      await capture(page, locale, 'jobs')
+      await page.goto(base + '/' + locale + '/account')
+      await expect(button('leave')).toBeVisible()
+      await expect(button('invite')).toHaveCount(0)
+      await capture(page, locale, 'account')
+    } finally {
+      await page.request.post(base + '/fixture/crew')
+    }
   })
 }

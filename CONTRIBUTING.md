@@ -2,6 +2,8 @@
 
 ## Set up
 
+On Linux the browser tests need `certutil` from `libnss3-tools` to trust the temporary HTTPS fixture. They use a private browser profile.
+
 ```sh
 task setup
 ```

@@ -7,6 +7,9 @@ const { $settings } = useNuxtApp()
 const switchTo = useSwitchLocalePath()
 const path = useLocalePath()
 const route = useRoute()
+const workspace = computed(() =>
+  ['/equipment', '/jobs', '/account'].some((page) => route.path.includes(page)),
+)
 const other = computed(() => (locale.value === 'de-DE' ? 'en-US' : 'de-DE'))
 useHead(() => ({ htmlAttrs: { lang: locale.value }, title: 'Casecount' }))
 watch(
@@ -24,16 +27,9 @@ const failed = ref(false)
     <div class="shell">
       <aside>
         <strong><Boxes aria-hidden="true" />Casecount</strong>
-        <NuxtLink
-          v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
-          :to="path('/equipment')"
-          >{{ t('equipment') }}</NuxtLink
-        >
-        <NuxtLink
-          v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
-          :to="path('/jobs')"
-          >{{ t('jobs') }}</NuxtLink
-        >
+        <NuxtLink v-if="workspace" :to="path('/equipment')">{{ t('equipment') }}</NuxtLink>
+        <NuxtLink v-if="workspace" :to="path('/jobs')">{{ t('jobs') }}</NuxtLink>
+        <NuxtLink v-if="workspace" :to="path('/account')">{{ t('account') }}</NuxtLink>
         <footer>
           <a :href="switchTo(other)" :lang="other">{{ other === 'de-DE' ? 'Deutsch' : 'English' }}</a>
           <UiButton
@@ -42,12 +38,9 @@ const failed = ref(false)
             @click="theme.preference = theme.value === 'dark' ? 'light' : 'dark'"
             ><SunMoon aria-hidden="true"
           /></UiButton>
-          <UiButton
-            v-if="route.path.includes('/equipment') || route.path.includes('/jobs')"
-            variant="outline"
-            @click="signOut().catch(() => (failed = true))"
-            >{{ t('out') }}</UiButton
-          >
+          <UiButton v-if="workspace" variant="outline" @click="signOut().catch(() => (failed = true))">{{
+            t('out')
+          }}</UiButton>
           <p v-if="failed" role="alert">{{ t('failed') }}</p>
           <a :href="$settings.imprint_url">{{ t('imprint') }}</a><a :href="$settings.privacy_url">{{
             t('privacy')
@@ -160,6 +153,14 @@ textarea {
 button,
 select {
   cursor: pointer;
+}
+@media screen and (min-width: 64rem) {
+  form:not(.filters),
+  fieldset.panel {
+    max-width: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
 }
 .filters {
   display: flex;

@@ -39,7 +39,7 @@ async function create() {
     </div>
     <p v-else-if="!data?.page" role="status">{{ t('loading') }}</p>
     <template v-else>
-      <form @submit.prevent="create">
+      <form v-if="canPlan(data.role)" @submit.prevent="create">
         <label>{{ t('name') }}<input v-model="plan.name" required maxlength="120" /></label>
         <JobDays v-model:first="plan.first_day" v-model:last="plan.last_day" />
         <UiButton :disabled="busy || !validDays(plan.first_day, plan.last_day)" type="submit">{{

@@ -10,3 +10,11 @@ test('return data and retain stable refusal codes', () => {
     }),
   ).toThrow('insufficient_stock')
 })
+
+test('role controls match equipment and planning permissions', async () => {
+  const { canPack, canPlan } = await import('../app/composables/roles')
+  for (const role of ['owner', 'office', 'warehouse', 'read_only'] as const) {
+    expect(canPack(role)).toBe(['owner', 'warehouse'].includes(role))
+    expect(canPlan(role)).toBe(['owner', 'office'].includes(role))
+  }
+})
