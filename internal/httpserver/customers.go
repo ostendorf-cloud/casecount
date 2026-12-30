@@ -123,9 +123,11 @@ func (s server) customer(w http.ResponseWriter, r *http.Request, b uuid.UUID, id
 			return nil, errInvalid
 		}
 		if id == nil {
-			return tx.NewCustomer(r.Context(), q.NewCustomerParams{BusinessID: b, Name: v.Name, Address: v.Address, Email: v.Email})
+			row, e := tx.NewCustomer(r.Context(), q.NewCustomerParams{BusinessID: b, Name: v.Name, Address: v.Address, Email: v.Email})
+			return gen.Customer{Id: row.ID, Name: row.Name, Address: row.Address, Email: row.Email}, e
 		}
-		return tx.EditCustomer(r.Context(), q.EditCustomerParams{BusinessID: b, ID: *id, Name: v.Name, Address: v.Address, Email: v.Email})
+		row, e := tx.EditCustomer(r.Context(), q.EditCustomerParams{BusinessID: b, ID: *id, Name: v.Name, Address: v.Address, Email: v.Email})
+		return gen.Customer{Id: row.ID, Name: row.Name, Address: row.Address, Email: row.Email}, e
 	})
 }
 func (s solobill) selected(ctx context.Context, tx *q.Queries, b uuid.UUID, v gen.QuoteSettings) (*gen.Customer, error) {

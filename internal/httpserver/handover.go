@@ -112,6 +112,12 @@ func (s server) handover(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 			if !retry || h.State == "succeeded" {
 				return status, nil
 			}
+			// Once a replay starts, a rejection cannot rule out an earlier delivery.
+			if h.State == "pending" && status.Retry {
+				if e = tx.FinishQuote(ctx, q.FinishQuoteParams{BusinessID: b, JobID: id, RequestKey: h.RequestKey, State: "uncertain"}); e != nil {
+					return nil, e
+				}
+			}
 			if !status.Retry {
 				return nil, errRetry
 			}

@@ -3,6 +3,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -128,7 +129,7 @@ func (s server) quote(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, s
 			if input.Version != v.Settings.Version {
 				return nil, errStale
 			}
-			if e = saveSettings(ctx, tx, b, id, v.Settings.Discounts, input); e != nil {
+			if e = saveSettings(ctx, tx, b, id, input); e != nil {
 				return nil, e
 			}
 			v, _, e = preview(ctx, tx, b, id)
@@ -150,7 +151,7 @@ func (s server) quote(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, s
 		return v, nil
 	})
 }
-func saveSettings(ctx context.Context, tx *q.Queries, b, id uuid.UUID, old []gen.LineDiscount, input gen.QuoteSettings) error {
+func saveSettings(ctx context.Context, tx *q.Queries, b, id uuid.UUID, input gen.QuoteSettings) error {
 	p := q.SetQuoteParams{BusinessID: b, ID: id, ChargeableDays: input.ChargeableDays, RemoteServer: input.Server, RemoteBusiness: input.BusinessId}
 	if input.Server == nil {
 		p.LocalCustomerID = input.CustomerId
@@ -168,25 +169,26 @@ func saveSettings(ctx context.Context, tx *q.Queries, b, id uuid.UUID, old []gen
 	if _, e := tx.SetQuote(ctx, p); e != nil {
 		return e
 	}
-	for _, l := range old {
-		if _, e := tx.SetDiscount(ctx, q.SetDiscountParams{BusinessID: b, JobID: id, ProductID: l.ProductId}); e != nil {
-			return e
-		}
-	}
 	seen := map[uuid.UUID]bool{}
 	for _, l := range input.Discounts {
-		d := l.Discount
-		if seen[l.ProductId] || !validDiscount(&d) {
+		if seen[l.ProductId] || !validDiscount(&l.Discount) {
 			return errInvalid
 		}
 		seen[l.ProductId] = true
-		n, e := tx.SetDiscount(ctx, q.SetDiscountParams{BusinessID: b, JobID: id, ProductID: l.ProductId, DiscountReason: &d.Reason, DiscountAmountCents: d.AmountCents, DiscountPercentPermyriad: d.PercentPermyriad})
-		if e != nil {
-			return e
-		}
-		if n != 1 {
-			return errInvalid
-		}
+	}
+	n, e := writeDiscounts(ctx, tx, b, id, input.Discounts)
+	if e != nil {
+		return e
+	}
+	if n != int64(len(input.Discounts)) {
+		return errInvalid
 	}
 	return nil
+}
+func writeDiscounts(ctx context.Context, tx *q.Queries, b, id uuid.UUID, discounts []gen.LineDiscount) (int64, error) {
+	data, e := json.Marshal(discounts)
+	if e != nil {
+		return 0, e
+	}
+	return tx.SetDiscounts(ctx, q.SetDiscountsParams{BusinessID: b, JobID: id, Discounts: data})
 }

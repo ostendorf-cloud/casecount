@@ -13,7 +13,7 @@ import (
 )
 
 const attempt = `-- name: Attempt :one
-SELECT id, business_id, created_at, updated_at, job_id, destination, remote_business, request_key, snapshot, state, detail, remote_quote FROM quote_handovers WHERE business_id=$1 AND job_id=$2
+SELECT id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote FROM quote_handovers WHERE business_id=$1 AND job_id=$2
 `
 
 type AttemptParams struct {
@@ -333,7 +333,7 @@ func (q *Queries) EditCustomer(ctx context.Context, arg EditCustomerParams) (Edi
 const finishQuote = `-- name: FinishQuote :exec
 UPDATE quote_handovers SET state=$4,remote_quote=$5,detail=$6,updated_at=clock_timestamp()
 WHERE business_id=$1 AND job_id=$2 AND request_key=$3 AND state IN ('pending','uncertain')
- AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND ($4='rejected' OR $6='quote_gone')))
+ AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND $6='quote_gone'))
 `
 
 type FinishQuoteParams struct {
@@ -872,7 +872,7 @@ INSERT INTO quote_handovers(business_id,job_id,destination,remote_business,reque
 VALUES($1,$2,$3,$4,$5,$6,'pending')
 ON CONFLICT(business_id,job_id) DO UPDATE SET destination=$3,remote_business=$4,request_key=$5,snapshot=$6,
  state='pending',detail=NULL,updated_at=clock_timestamp() WHERE quote_handovers.state='rejected'
-RETURNING id, business_id, created_at, updated_at, job_id, destination, remote_business, request_key, snapshot, state, detail, remote_quote
+RETURNING id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote
 `
 
 type ReserveQuoteParams struct {
@@ -944,33 +944,34 @@ func (q *Queries) SaveJob(ctx context.Context, arg SaveJobParams) (time.Time, er
 	return updated_at, err
 }
 
-const setDiscount = `-- name: SetDiscount :execrows
-UPDATE packing_lines SET discount_percent_permyriad=$4,discount_amount_cents=$5,discount_reason=$6
-WHERE business_id=$1 AND job_id=$2 AND product_id=$3
+const setDiscounts = `-- name: SetDiscounts :one
+WITH changes AS (
+ SELECT (v->>'product_id')::uuid AS product_id,v->'discount' AS discount
+ FROM jsonb_array_elements($3::jsonb) AS v
+), updated AS (
+ UPDATE packing_lines l SET
+ discount_percent_permyriad=(c.discount->>'percent_permyriad')::integer,
+ discount_amount_cents=(c.discount->>'amount_cents')::bigint,
+ discount_reason=c.discount->>'reason'
+ FROM packing_lines p LEFT JOIN changes c ON c.product_id=p.product_id
+ WHERE l.business_id=$1 AND l.job_id=$2 AND p.business_id=l.business_id AND p.id=l.id
+ AND (c.product_id IS NOT NULL OR l.discount_reason IS NOT NULL)
+ RETURNING l.discount_reason
+)
+SELECT count(discount_reason) FROM updated
 `
 
-type SetDiscountParams struct {
-	BusinessID               uuid.UUID `json:"business_id"`
-	JobID                    uuid.UUID `json:"job_id"`
-	ProductID                uuid.UUID `json:"product_id"`
-	DiscountPercentPermyriad *int32    `json:"discount_percent_permyriad"`
-	DiscountAmountCents      *int64    `json:"discount_amount_cents"`
-	DiscountReason           *string   `json:"discount_reason"`
+type SetDiscountsParams struct {
+	BusinessID uuid.UUID `json:"business_id"`
+	JobID      uuid.UUID `json:"job_id"`
+	Discounts  []byte    `json:"discounts"`
 }
 
-func (q *Queries) SetDiscount(ctx context.Context, arg SetDiscountParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setDiscount,
-		arg.BusinessID,
-		arg.JobID,
-		arg.ProductID,
-		arg.DiscountPercentPermyriad,
-		arg.DiscountAmountCents,
-		arg.DiscountReason,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) SetDiscounts(ctx context.Context, arg SetDiscountsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, setDiscounts, arg.BusinessID, arg.JobID, arg.Discounts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const setQuote = `-- name: SetQuote :one

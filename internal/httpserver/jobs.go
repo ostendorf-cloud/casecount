@@ -195,11 +195,15 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if e = tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: id, Lines: data}); e != nil {
 			return nil, e
 		}
+		var kept []gen.LineDiscount
 		for _, l := range saved {
-			if l.DiscountReason != nil {
-				if _, e = tx.SetDiscount(ctx, q.SetDiscountParams{BusinessID: b, JobID: id, ProductID: l.ProductID, DiscountReason: l.DiscountReason, DiscountPercentPermyriad: l.DiscountPercentPermyriad, DiscountAmountCents: l.DiscountAmountCents}); e != nil {
-					return nil, e
-				}
+			if d := discount(l.DiscountPercentPermyriad, l.DiscountAmountCents, l.DiscountReason); d != nil {
+				kept = append(kept, gen.LineDiscount{ProductId: l.ProductID, Discount: *d})
+			}
+		}
+		if len(kept) > 0 {
+			if _, e = writeDiscounts(ctx, tx, b, id, kept); e != nil {
+				return nil, e
 			}
 		}
 		version := updated.UTC().Format(time.RFC3339Nano)

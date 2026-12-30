@@ -152,8 +152,9 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		limit := int64(32 << 10)
 		switch pattern {
-
-		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send", "POST /v1/businesses/{business_id}/jobs/{job_id}/quote", "POST /v1/businesses/{business_id}/jobs",
+		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send":
+			limit = 3 << 20
+		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote", "POST /v1/businesses/{business_id}/jobs",
 			"POST /v1/businesses/{business_id}/movements",
 			"PATCH /v1/businesses/{business_id}/jobs/{job_id}",
 			"POST /v1/businesses/{business_id}/jobs/{job_id}/preview":

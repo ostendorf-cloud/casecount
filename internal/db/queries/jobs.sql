@@ -174,9 +174,21 @@ UPDATE jobs SET chargeable_days=$3,local_customer_id=$4,remote_server=$5,remote_
  discount_percent_permyriad=$8,discount_amount_cents=$9,discount_reason=$10,updated_at=clock_timestamp()
 WHERE business_id=$1 AND id=$2 RETURNING updated_at;
 
--- name: SetDiscount :execrows
-UPDATE packing_lines SET discount_percent_permyriad=$4,discount_amount_cents=$5,discount_reason=$6
-WHERE business_id=$1 AND job_id=$2 AND product_id=$3;
+-- name: SetDiscounts :one
+WITH changes AS (
+ SELECT (v->>'product_id')::uuid AS product_id,v->'discount' AS discount
+ FROM jsonb_array_elements(sqlc.arg(discounts)::jsonb) AS v
+), updated AS (
+ UPDATE packing_lines l SET
+ discount_percent_permyriad=(c.discount->>'percent_permyriad')::integer,
+ discount_amount_cents=(c.discount->>'amount_cents')::bigint,
+ discount_reason=c.discount->>'reason'
+ FROM packing_lines p LEFT JOIN changes c ON c.product_id=p.product_id
+ WHERE l.business_id=$1 AND l.job_id=$2 AND p.business_id=l.business_id AND p.id=l.id
+ AND (c.product_id IS NOT NULL OR l.discount_reason IS NOT NULL)
+ RETURNING l.discount_reason
+)
+SELECT count(discount_reason) FROM updated;
 
 -- name: Customers :many
 SELECT id,name,address,email FROM local_customers WHERE business_id=$1 AND id>$2
@@ -193,16 +205,16 @@ UPDATE local_customers SET name=$3,address=$4,email=$5,updated_at=clock_timestam
 WHERE business_id=$1 AND id=$2 RETURNING id,name,address,email;
 
 -- name: Attempt :one
-SELECT * FROM quote_handovers WHERE business_id=$1 AND job_id=$2;
+SELECT id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote FROM quote_handovers WHERE business_id=$1 AND job_id=$2;
 
 -- name: ReserveQuote :one
 INSERT INTO quote_handovers(business_id,job_id,destination,remote_business,request_key,snapshot,state)
 VALUES($1,$2,$3,$4,$5,$6,'pending')
 ON CONFLICT(business_id,job_id) DO UPDATE SET destination=$3,remote_business=$4,request_key=$5,snapshot=$6,
  state='pending',detail=NULL,updated_at=clock_timestamp() WHERE quote_handovers.state='rejected'
-RETURNING *;
+RETURNING id,business_id,created_at,updated_at,job_id,destination,remote_business,request_key,snapshot,state,detail,remote_quote;
 
 -- name: FinishQuote :exec
 UPDATE quote_handovers SET state=$4,remote_quote=$5,detail=$6,updated_at=clock_timestamp()
 WHERE business_id=$1 AND job_id=$2 AND request_key=$3 AND state IN ('pending','uncertain')
- AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND ($4='rejected' OR $6='quote_gone')));
+ AND (state='pending' OR $4='succeeded' OR (detail IS DISTINCT FROM 'quote_gone' AND $6='quote_gone'));

@@ -26,16 +26,13 @@ ALTER TABLE products ADD COLUMN rentable boolean NOT NULL DEFAULT false,
  ADD COLUMN day_rate_cents bigint,
  ADD CONSTRAINT rental_price CHECK((NOT rentable OR day_rate_cents IS NOT NULL)
  AND day_rate_cents BETWEEN 0 AND 10000000000) NOT VALID;
-ALTER TABLE products VALIDATE CONSTRAINT rental_price;
-ALTER TABLE jobs ADD COLUMN chargeable_days integer CHECK(chargeable_days>0),
+ALTER TABLE jobs ADD COLUMN chargeable_days integer,
+ ADD CONSTRAINT positive_days CHECK(chargeable_days>0) NOT VALID,
  ADD COLUMN local_customer_id uuid, ADD COLUMN remote_server text,
  ADD COLUMN remote_business uuid, ADD COLUMN remote_customer uuid,
  ADD CONSTRAINT customer_source CHECK(num_nonnulls(remote_server,remote_business,remote_customer)=0 OR
  (local_customer_id IS NULL AND num_nonnulls(remote_server,remote_business,remote_customer)=3)) NOT VALID,
  ADD CONSTRAINT customer_fk FOREIGN KEY(business_id,local_customer_id) REFERENCES local_customers(business_id,id) NOT VALID;
-CREATE INDEX job_customer ON jobs(business_id,local_customer_id);
-ALTER TABLE jobs VALIDATE CONSTRAINT customer_source;
-ALTER TABLE jobs VALIDATE CONSTRAINT customer_fk;
 ALTER TABLE jobs
  ADD COLUMN discount_percent_permyriad integer,
  ADD COLUMN discount_amount_cents bigint,
@@ -45,7 +42,6 @@ ALTER TABLE jobs
  AND discount_percent_permyriad BETWEEN 1 AND 10000 IS NOT FALSE
  AND discount_amount_cents BETWEEN 1 AND 10000000000 IS NOT FALSE
  AND discount_reason IS NOT NULL AND discount_reason ~ '[^[:space:]]')) NOT VALID;
-ALTER TABLE jobs VALIDATE CONSTRAINT valid_discount;
 ALTER TABLE packing_lines
  ADD COLUMN discount_percent_permyriad integer,
  ADD COLUMN discount_amount_cents bigint,
@@ -55,7 +51,6 @@ ALTER TABLE packing_lines
  AND discount_percent_permyriad BETWEEN 1 AND 10000 IS NOT FALSE
  AND discount_amount_cents BETWEEN 1 AND 10000000000 IS NOT FALSE
  AND discount_reason IS NOT NULL AND discount_reason ~ '[^[:space:]]')) NOT VALID;
-ALTER TABLE packing_lines VALIDATE CONSTRAINT valid_discount;
 ALTER TABLE products NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE jobs NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE packing_lines NO FORCE ROW LEVEL SECURITY;

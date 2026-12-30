@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -32,7 +33,7 @@ func must(t *testing.T, e error) {
 		t.Fatal(e)
 	}
 }
-func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Config, dbtest.Cluster) {
+func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Config, dbtest.Cluster, func()) {
 	t.Helper()
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
@@ -44,21 +45,26 @@ func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Co
 	t.Cleanup(provider.Close)
 	stub.SetIssuer(provider.URL)
 	cfg.Issuer = provider.URL
-	service, e := auth.New(t.Context(), cfg, c.App, c.Accounts)
-	must(t, e)
-	mux := http.NewServeMux()
-	mux.Handle("/v1/", httpserver.New(cfg, c.App, c.Accounts, service))
-	mux.Handle("/", site)
-	srv.Config.Handler = mux
+	var current atomic.Value
+	restart := func() {
+		service, e := auth.New(t.Context(), cfg, c.App, c.Accounts)
+		must(t, e)
+		mux := http.NewServeMux()
+		mux.Handle("/v1/", httpserver.New(cfg, c.App, c.Accounts, service))
+		mux.Handle("/", site)
+		current.Store(mux)
+	}
+	restart()
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { current.Load().(*http.ServeMux).ServeHTTP(w, r) })
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return origin, stub, cfg, c
+	return origin, stub, cfg, c, restart
 }
 func claims() map[string]any {
 	return map[string]any{"email": "crew@example.org", "sub": "demo", "name": "Crew", "email_verified": true}
 }
 func TestRouter(t *testing.T) {
-	base, stub, cfg, cluster := fixture(t, http.NotFoundHandler())
+	base, stub, cfg, cluster, restart := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -107,7 +113,7 @@ func TestRouter(t *testing.T) {
 	for path, m := range writes {
 		request(m, path, "", 401, "unauthorized", nil)
 	}
-	for _, path := range []string{"/v1/me", products, detail, detail + "/units", detail + "/stock-changes"} {
+	for _, path := range []string{"/v1/businesses/" + random + "/customers", "/v1/businesses/" + random + "/jobs/" + random + "/quote", "/v1/me", products, detail, detail + "/units", detail + "/stock-changes"} {
 		request("GET", path, "", 401, "unauthorized", nil)
 	}
 	for _, what := range []string{"email", "email_verified", "nonce", "state", "success"} {
@@ -580,31 +586,82 @@ func TestRouter(t *testing.T) {
 		customerID := uuid.Must(uuid.NewV7())
 		quoteID := uuid.Must(uuid.NewV7())
 		var attempts []string
+		var outage atomic.Bool
+		drafts := map[string]bool{}
+		enteredAgain := make(chan struct{})
+		receipt := make(chan struct{})
+		late := make(chan struct{})
+		release := make(chan struct{})
 		entered := make(chan struct{})
 		resume := make(chan struct{})
 		var mu sync.Mutex
 		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			defer mu.Unlock()
+			if outage.Load() {
+				w.WriteHeader(503)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case root + "/customers":
+				if r.URL.Query().Get("cursor") == "more" {
+					_, _ = w.Write([]byte(`{"items":[]}`))
+					return
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{map[string]any{"id": customerID, "name": "Crew", "archived": false}, map[string]any{"archived": true}}, "next_cursor": "more"})
 			case root + "/customers/" + customerID.String():
 				_ = json.NewEncoder(w).Encode(map[string]any{"id": customerID, "name": "Crew", "archived": false})
 			case root + "/quotes":
 				data, _ := io.ReadAll(r.Body)
 				key := r.Header.Get("Idempotency-Key")
-				if key == "" || !strings.Contains(string(data), "quantity_thousandths") {
+				var draft struct {
+					Customer uuid.UUID    `json:"customer_id"`
+					Discount gen.Discount `json:"discount"`
+					Lines    []struct {
+						VAT      int          `json:"vat_rate_permyriad"`
+						Quantity int          `json:"quantity_thousandths"`
+						Price    int          `json:"unit_price_cents"`
+						Discount gen.Discount `json:"discount"`
+					} `json:"lines"`
+				}
+				if json.Unmarshal(data, &draft) != nil || key == "" || draft.Customer != customerID || draft.Discount.Reason != "Voucher" || len(draft.Lines) != 1 || draft.Lines[0].Quantity != 4000 || draft.Lines[0].VAT != 700 || draft.Lines[0].Price != 150 || draft.Lines[0].Discount.Reason != "Team" {
 					t.Error("missing draft fields")
 				}
+				mu.Lock()
 				attempts = append(attempts, key+string(data))
-				if len(attempts) == 1 {
+				n := len(attempts)
+				if n == 2 || n == 6 {
+					drafts[key] = true
+				}
+				mu.Unlock()
+				if n == 1 || n == 3 || n == 7 {
 					w.WriteHeader(400)
 					_, _ = w.Write([]byte(`{"code":"invalid_request"}`))
 					return
 				}
-				if len(attempts) == 2 {
+				if n == 4 {
+					w.WriteHeader(403)
+					return
+				}
+				if n == 5 {
+					close(late)
+					select {
+					case <-release:
+					case <-time.After(4 * time.Second):
+						t.Error("late timeout")
+					}
+					w.WriteHeader(410)
+					_, _ = w.Write([]byte(`{"code":"quote_gone"}`))
+					return
+				}
+				if n == 6 {
+					close(enteredAgain)
+					select {
+					case <-receipt:
+					case <-time.After(4 * time.Second):
+						t.Error("receipt timeout")
+					}
+				}
+				if n == 2 {
 					close(entered)
 					select {
 					case <-resume:
@@ -621,8 +678,18 @@ func TestRouter(t *testing.T) {
 		}))
 		defer remote.Close()
 		var customer gen.Customer
-		request("POST", root+"/customers", `{"name":"Crew"}`, 200, "", &customer)
-		request("PATCH", root+"/customers/"+customer.Id.String(), `{"name":"Crew A"}`, 200, "", &customer)
+		checkCustomer := func(method, path, name string) {
+			var raw json.RawMessage
+			request(method, path, `{"name":"`+name+`"}`, 200, "", &raw)
+			must(t, json.Unmarshal(raw, &customer))
+			if strings.Contains(string(raw), "address") || strings.Contains(string(raw), "email") || customer.Name != name {
+				t.Fatal("optional contact fields must be omitted")
+			}
+		}
+		checkCustomer("POST", root+"/customers", "Crew")
+		contactPath := root + "/customers/" + customer.Id.String()
+		request("PATCH", contactPath, `{"name":"Crew","address":"Hall","email":"a@example.org"}`, 200, "", nil)
+		checkCustomer("PATCH", contactPath, "Crew A")
 		request("GET", "/v1/businesses/"+foreign.String()+"/customers", "", 404, "not_found", nil)
 		request("PATCH", root+"/customers/"+random, `{"name":"Crew"}`, 404, "not_found", nil)
 		var page gen.CustomerPage
@@ -655,6 +722,14 @@ func TestRouter(t *testing.T) {
 		if len(page.Items) != 1 || page.NextCursor != "more" {
 			t.Fatal("remote customers")
 		}
+		var next gen.CustomerPage
+		request("GET", root+"/customers?cursor="+page.NextCursor, "", 200, "", &next)
+		if len(next.Items) != 0 || next.NextCursor != "" {
+			t.Fatal("cursor ignored")
+		}
+		outage.Store(true)
+		request("GET", root+"/customers", "", 503, "source_unavailable", nil)
+		outage.Store(false)
 		settings = review.Settings
 		settings.CustomerId = &customerID
 		settings.Server = page.Server
@@ -672,6 +747,7 @@ func TestRouter(t *testing.T) {
 		request("PATCH", path, `{"day_rate_cents":150}`, 200, "", nil)
 		request("POST", quotePath+"/send", send(), 409, "stale_job", nil)
 		get()
+		request("POST", quotePath+"/send", strings.Repeat(" ", 3<<20)+send(), 400, "invalid_request", nil)
 		var result gen.Handover
 		request("POST", quotePath+"/send", send(), 200, "", &result)
 		if result.State != "rejected" {
@@ -691,7 +767,12 @@ func TestRouter(t *testing.T) {
 		}
 		var concurrent gen.Handover
 		request("POST", quotePath+"/send", data, 200, "", &concurrent)
+		var overlapping gen.Handover
+		request("POST", quotePath+"/retry", "", 200, "", &overlapping)
 		close(resume)
+		if overlapping.State != "uncertain" {
+			t.Fatal("overlapping rejection freed pending key")
+		}
 		<-done
 		if concurrent.State != "pending" {
 			t.Fatal("second send must reuse attempt")
@@ -700,15 +781,63 @@ func TestRouter(t *testing.T) {
 			t.Fatal(result.State)
 		}
 		request("PATCH", path, `{"rentable":false}`, 200, "", nil)
+		a.Review.Plan.Lines[0].Packed = new(true)
+		a = save(a, "confirmed", nil)
 		delete(cfg.Solobill, b)
+		restart()
 		request("POST", quotePath+"/retry", "", 409, "retry_unavailable", nil)
 		cfg.Solobill[b] = connection
+		restart()
 		request("POST", quotePath+"/retry", "", 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("revocation freed key")
+		}
+		replay := func() chan gen.Handover {
+			ch := make(chan gen.Handover, 1)
+			go func() {
+				var h gen.Handover
+				defer close(ch)
+				request("POST", quotePath+"/retry", "", 200, "", &h)
+				ch <- h
+			}()
+			return ch
+		}
+		wait := func(ch chan struct{}) {
+			select {
+			case <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no replay")
+			}
+		}
+		gone := replay()
+		wait(late)
+		success := replay()
+		wait(enteredAgain)
+		request("POST", quotePath+"/retry", "", 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("rejection freed key")
+		}
+		request("POST", quotePath+"/send", send(), 200, "", &result)
+		if result.State != "uncertain" {
+			t.Fatal("fresh send replaced attempt")
+		}
+		close(receipt)
+		result = <-success
+		close(release)
+		if h := <-gone; h.State != "succeeded" || result.State != "succeeded" {
+			t.Fatal("late failure replaced receipt")
+		}
+		restart()
 		request("POST", quotePath+"/send", send(), 200, "", &result)
 		get()
 		mu.Lock()
 		defer mu.Unlock()
-		if len(attempts) != 3 || attempts[0][:36] == attempts[1][:36] || attempts[1] != attempts[2] || result.State != "succeeded" || result.ReviewUrl == nil || !strings.HasSuffix(*result.ReviewUrl, quoteID.String()) || !review.Handover.Changed {
+		for _, attempt := range attempts[2:] {
+			if attempt != attempts[1] {
+				t.Fatal("replay changed")
+			}
+		}
+		if len(drafts) != 1 || len(attempts) != 7 || attempts[0][:36] == attempts[1][:36] || attempts[1] != attempts[2] || result.State != "succeeded" || result.ReviewUrl == nil || *result.ReviewUrl != remote.URL+"/de-DE/businesses/"+b.String()+"/quotes/"+quoteID.String() || !review.Handover.Changed {
 			t.Fatal("replay or status changed")
 		}
 	})
@@ -878,10 +1007,59 @@ func TestRouter(t *testing.T) {
 	large := gen.Plan{Name: "Festival", State: "draft", FirstDay: "2102-01-01", LastDay: "2102-03-01"}
 	for i := range 100 {
 		var item gen.Product
-		request("POST", products, `{"tracking":"count","name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
+		request("POST", products, `{"tracking":"count","rentable":true,"day_rate_cents":100,"name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
 		request("POST", products+"/"+item.Id.String()+"/stock-changes", `{"delta":40,"reason":"purchase"}`, 204, "", nil)
 		large.Lines = append(large.Lines, gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 1, Picks: []uuid.UUID{}})
 	}
+	t.Run("discounts follow products", func(t *testing.T) {
+		p := large
+		p.Lines = append([]gen.PackingLine{}, large.Lines[:2]...)
+		p.LastDay = "2102-01-03"
+		j := create(p)
+		endpoint := jobs + "/" + j.Id.String()
+		readQuote := func() gen.Quote {
+			var v gen.Quote
+			request("GET", endpoint+"/quote", "", 200, "", &v)
+			return v
+		}
+		v := readQuote()
+		if v.Days != 3 {
+			t.Fatal("inclusive days")
+		}
+		settings := v.Settings
+		settings.ChargeableDays = new(int32(1))
+		id := p.Lines[0].ProductId
+		settings.Discounts = []gen.LineDiscount{{ProductId: id, Discount: gen.Discount{Reason: "Demo", AmountCents: new(int64(1))}}}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		request("GET", endpoint, "", 200, "", &j)
+		lines := j.Review.Plan.Lines
+		lines[0], lines[1] = lines[1], lines[0]
+		j.Review.Plan.LastDay = "2102-01-04"
+		j = save(j, "draft", nil)
+		v = readQuote()
+		if v.Days != 1 || len(v.Settings.Discounts) != 1 || v.Settings.Discounts[0].ProductId != id {
+			t.Fatal("reorder changed settings")
+		}
+		settings = v.Settings
+		settings.ChargeableDays = nil
+		settings.Discounts = []gen.LineDiscount{}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		v = readQuote()
+		if v.Days != 4 || len(v.Settings.Discounts) != 0 {
+			t.Fatal("reset failed")
+		}
+		settings = v.Settings
+		settings.Discounts = []gen.LineDiscount{{ProductId: id, Discount: gen.Discount{Reason: "Demo", AmountCents: new(int64(1))}}}
+		request("POST", endpoint+"/quote", encode(settings), 200, "", nil)
+		request("GET", endpoint, "", 200, "", &j)
+		j.Review.Plan.Lines = []gen.PackingLine{p.Lines[1]}
+		j = save(j, "draft", nil)
+		j.Review.Plan.Lines = p.Lines
+		save(j, "draft", nil)
+		if len(readQuote().Settings.Discounts) != 0 {
+			t.Fatal("removed discount returned")
+		}
+	})
 	for i := range 40 {
 		booking := large
 		booking.FirstDay = time.Date(2102, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
@@ -916,6 +1094,52 @@ func TestRouter(t *testing.T) {
 	request("PATCH", festivalPath, encode(retry), 409, "reservation_conflict", nil)
 	retry.Plan.Name = large.Name
 	request("PATCH", festivalPath, encode(retry), 200, "", nil)
+	t.Run("maximum multilingual review", func(t *testing.T) {
+		b := me.Businesses[0].Id
+		customer := uuid.New()
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case root + "/customers/" + customer.String():
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": customer, "name": "Crew", "archived": false})
+			case root + "/quotes":
+				var draft struct {
+					Lines []json.RawMessage `json:"lines"`
+				}
+				if json.NewDecoder(r.Body).Decode(&draft) != nil || len(draft.Lines) != 100 {
+					t.Error("short draft")
+				}
+				w.WriteHeader(410)
+				_, _ = w.Write([]byte(`{"code":"quote_gone"}`))
+			default:
+				t.Error("unexpected request")
+			}
+		}))
+		defer remote.Close()
+		cfg.Solobill[b] = config.Connection{Server: remote.URL, Business: b, Credential: config.Secret(rand.Text())}
+		defer delete(cfg.Solobill, b)
+		path := festivalPath + "/quote"
+		var v gen.Quote
+		request("GET", path, "", 200, "", &v)
+		settings := v.Settings
+		settings.Server = &remote.URL
+		settings.BusinessId = &b
+		settings.CustomerId = &customer
+		for _, l := range large.Lines {
+			settings.Discounts = append(settings.Discounts, gen.LineDiscount{ProductId: l.ProductId, Discount: gen.Discount{Reason: strings.Repeat("舞台🎶", 333) + "席", AmountCents: new(int64(1))}})
+		}
+		request("POST", path, encode(settings), 200, "", &v)
+		body := encode(gen.SendQuote{Review: v, VatRatePermyriad: 1900, Overrides: []gen.VatOverride{}})
+		if len(body) <= 512<<10 {
+			t.Fatal("review too small")
+		}
+		var h gen.Handover
+		request("POST", path+"/send", body, 200, "", &h)
+		if h.Detail == nil || *h.Detail != "quote_gone" || h.Retry || h.State != "uncertain" {
+			t.Fatal("deleted draft unlocked")
+		}
+		request("POST", path+"/retry", "", 409, "retry_unavailable", nil)
+	})
 	single := large
 	single.Lines = single.Lines[:1]
 	single.FirstDay, single.LastDay = "2103-01-01", "2103-01-01"
@@ -1057,7 +1281,7 @@ func TestRouter(t *testing.T) {
 }
 
 func TestMembershipCSRF(t *testing.T) {
-	base, _, _, _ := fixture(t, http.NotFoundHandler())
+	base, _, _, _, _ := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
