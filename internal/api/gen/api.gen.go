@@ -618,7 +618,9 @@ type CustomerInput struct {
 type CustomerPage struct {
 	// BusinessId Example: 019b72cd-bdce-7541-8069-78490982a211
 	BusinessId *openapi_types.UUID `json:"business_id,omitempty"`
-	Items      []Customer          `json:"items"`
+
+	// Items Example: []
+	Items []Customer `json:"items"`
 
 	// NextCursor Example: Concert
 	NextCursor string `json:"next_cursor"`
@@ -1190,7 +1192,9 @@ type Quote struct {
 
 	// Handover Saved attempt, independent of subsequent packing changes.
 	Handover *Handover `json:"handover,omitempty"`
-	Lines    []Rental  `json:"lines"`
+
+	// Lines Example: []
+	Lines []Rental `json:"lines"`
 
 	// NetCents Example: 1900
 	NetCents *string `json:"net_cents,omitempty"`
@@ -1214,7 +1218,9 @@ type QuoteSettings struct {
 	CustomerId *openapi_types.UUID `json:"customer_id,omitempty"`
 
 	// Discount Exactly one positive amount or percentage with a reason.
-	Discount  *Discount      `json:"discount,omitempty"`
+	Discount *Discount `json:"discount,omitempty"`
+
+	// Discounts Example: []
 	Discounts []LineDiscount `json:"discounts"`
 
 	// Server Example: https://billing.example.com
@@ -1291,6 +1297,7 @@ type SelectedUnit struct {
 
 // SendQuote Submit the reviewed prices and job version. Domestic is the default.
 type SendQuote struct {
+	// Overrides Example: []
 	Overrides []VatOverride `json:"overrides"`
 
 	// Review Missing net means the job cannot yet be sent.
@@ -1415,7 +1422,7 @@ type ListCustomersParams struct {
 	// Cursor Customer list filter or pagination.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Customer list filter or pagination.
+	// Limit Page size.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Search Customer list filter or pagination.

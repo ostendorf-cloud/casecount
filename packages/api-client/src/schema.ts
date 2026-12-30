@@ -673,13 +673,13 @@ export interface paths {
         };
         /**
          * List eligible customers
-         * @description List eligible customers for this business. A stale review requires reloading the job.
+         * @description Return active customers from the configured source. Search applies only to local names. Follow the cursor even on empty remote pages.
          */
         get: operations["listCustomers"];
         put?: never;
         /**
          * Create a local customer
-         * @description Create a local customer for this business. A stale review requires reloading the job.
+         * @description Save a contact only when the business has no Solobill connection.
          */
         post: operations["createCustomer"];
         delete?: never;
@@ -703,7 +703,7 @@ export interface paths {
         head?: never;
         /**
          * Replace local contact details
-         * @description Replace local contact details for this business. A stale review requires reloading the job.
+         * @description Update a local customer of this business. Omit optional details to clear them.
          */
         patch: operations["editCustomer"];
         trace?: never;
@@ -717,13 +717,13 @@ export interface paths {
         };
         /**
          * Preview a saved job and its handover status
-         * @description Preview a saved job and its handover status for this business. A stale review requires reloading the job.
+         * @description Read current rates and the saved handover. A selected customer missing from the result needs reconnection or reselection.
          */
         get: operations["getQuote"];
         put?: never;
         /**
          * Save quote settings without changing reservations
-         * @description Save quote settings without changing reservations for this business. A stale review requires reloading the job.
+         * @description Replace days, customer and discounts at the reviewed job version. An empty discounts list removes line discounts.
          */
         post: operations["prepareQuote"];
         delete?: never;
@@ -743,7 +743,7 @@ export interface paths {
         put?: never;
         /**
          * Send a confirmed job once for review
-         * @description Send a confirmed job once for review for this business. A stale review requires reloading the job.
+         * @description Submit the unchanged preview and VAT for a confirmed job. Reload after stale_job. A pending or uncertain receipt requires manual retry.
          */
         post: operations["sendQuote"];
         delete?: never;
@@ -763,7 +763,7 @@ export interface paths {
         put?: never;
         /**
          * Replay the stored request at its original destination
-         * @description Replay the stored request at its original destination for this business. A stale review requires reloading the job.
+         * @description Replay the original payload and key. A different destination returns retry_unavailable. Success always returns the original review link.
          */
         post: operations["retryQuote"];
         delete?: never;
@@ -801,6 +801,7 @@ export interface components {
         };
         /** @description Remote pages identify the source to bind on selection. */
         CustomerPage: {
+            /** @example [] */
             items: components["schemas"]["Customer"][];
             /** @example Concert */
             next_cursor: string;
@@ -864,6 +865,7 @@ export interface components {
              */
             business_id?: string;
             discount?: components["schemas"]["Discount"];
+            /** @example [] */
             discounts: components["schemas"]["LineDiscount"][];
         };
         /** @description Net after line discount. */
@@ -920,6 +922,7 @@ export interface components {
              * @example 2
              */
             days: number;
+            /** @example [] */
             lines: components["schemas"]["Rental"][];
             /** @example 1900 */
             net_cents?: string;
@@ -949,6 +952,7 @@ export interface components {
              * @enum {integer}
              */
             vat_rate_permyriad: 0 | 700 | 1900;
+            /** @example [] */
             overrides: components["schemas"]["VatOverride"][];
             /**
              * @description One of domestic or reverse_charge or eu_service or third_country_service or exempt.
@@ -3648,7 +3652,7 @@ export interface operations {
             query?: {
                 /** @description Customer list filter or pagination. */
                 cursor?: string;
-                /** @description Customer list filter or pagination. */
+                /** @description Page size. */
                 limit?: number;
                 /** @description Customer list filter or pagination. */
                 search?: string;
@@ -3668,6 +3672,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *           "name": "Demo"
+                     *         }
+                     *       ],
+                     *       "next_cursor": ""
+                     *     }
+                     */
                     "application/json": components["schemas"]["CustomerPage"];
                 };
             };
@@ -3695,6 +3710,11 @@ export interface operations {
         /** @description Create a local customer. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Demo"
+                 *     }
+                 */
                 "application/json": components["schemas"]["CustomerInput"];
             };
         };
@@ -3705,6 +3725,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Demo"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Customer"];
                 };
             };
@@ -3734,6 +3760,11 @@ export interface operations {
         /** @description Replace local contact details. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Demo"
+                 *     }
+                 */
                 "application/json": components["schemas"]["CustomerInput"];
             };
         };
@@ -3744,6 +3775,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "name": "Demo"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Customer"];
                 };
             };
@@ -3778,6 +3815,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "settings": {
+                     *         "version": "2026-12-30T00:00:00Z",
+                     *         "customer_id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *         "server": "https://billing.example.com",
+                     *         "business_id": "019b72cd-bdce-7541-8069-78490982a212",
+                     *         "discounts": []
+                     *       },
+                     *       "subject": "Concert",
+                     *       "customer": {
+                     *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *         "name": "Demo"
+                     *       },
+                     *       "days": 2,
+                     *       "lines": [
+                     *         {
+                     *           "product_id": "019b72cd-bdce-7541-8069-78490982a213",
+                     *           "name": "Mixer",
+                     *           "quantity": 2,
+                     *           "day_rate_cents": 2500,
+                     *           "net_cents": "10000"
+                     *         }
+                     *       ],
+                     *       "net_cents": "10000"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Quote"];
                 };
             };
@@ -3807,6 +3871,15 @@ export interface operations {
         /** @description Save quote settings without changing reservations. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "version": "2026-12-30T00:00:00Z",
+                 *       "customer_id": "019b72cd-bdce-7541-8069-78490982a211",
+                 *       "server": "https://billing.example.com",
+                 *       "business_id": "019b72cd-bdce-7541-8069-78490982a212",
+                 *       "discounts": []
+                 *     }
+                 */
                 "application/json": components["schemas"]["QuoteSettings"];
             };
         };
@@ -3817,6 +3890,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "settings": {
+                     *         "version": "2026-12-30T00:00:00Z",
+                     *         "customer_id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *         "server": "https://billing.example.com",
+                     *         "business_id": "019b72cd-bdce-7541-8069-78490982a212",
+                     *         "discounts": []
+                     *       },
+                     *       "subject": "Concert",
+                     *       "customer": {
+                     *         "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *         "name": "Demo"
+                     *       },
+                     *       "days": 2,
+                     *       "lines": [
+                     *         {
+                     *           "product_id": "019b72cd-bdce-7541-8069-78490982a213",
+                     *           "name": "Mixer",
+                     *           "quantity": 2,
+                     *           "day_rate_cents": 2500,
+                     *           "net_cents": "10000"
+                     *         }
+                     *       ],
+                     *       "net_cents": "10000"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Quote"];
                 };
             };
@@ -3846,6 +3946,37 @@ export interface operations {
         /** @description Send a confirmed job once for review. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "review": {
+                 *         "settings": {
+                 *           "version": "2026-12-30T00:00:00Z",
+                 *           "customer_id": "019b72cd-bdce-7541-8069-78490982a211",
+                 *           "server": "https://billing.example.com",
+                 *           "business_id": "019b72cd-bdce-7541-8069-78490982a212",
+                 *           "discounts": []
+                 *         },
+                 *         "subject": "Concert",
+                 *         "customer": {
+                 *           "id": "019b72cd-bdce-7541-8069-78490982a211",
+                 *           "name": "Demo"
+                 *         },
+                 *         "days": 2,
+                 *         "lines": [
+                 *           {
+                 *             "product_id": "019b72cd-bdce-7541-8069-78490982a213",
+                 *             "name": "Mixer",
+                 *             "quantity": 2,
+                 *             "day_rate_cents": 2500,
+                 *             "net_cents": "10000"
+                 *           }
+                 *         ],
+                 *         "net_cents": "10000"
+                 *       },
+                 *       "vat_rate_permyriad": 1900,
+                 *       "overrides": []
+                 *     }
+                 */
                 "application/json": components["schemas"]["SendQuote"];
             };
         };
@@ -3856,6 +3987,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "state": "pending",
+                     *       "retry": true,
+                     *       "changed": false,
+                     *       "saved_net_cents": "10000"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Handover"];
                 };
             };
@@ -3890,6 +4029,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "state": "pending",
+                     *       "retry": true,
+                     *       "changed": false,
+                     *       "saved_net_cents": "10000"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Handover"];
                 };
             };
