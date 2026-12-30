@@ -286,17 +286,19 @@ tasks:
 
   check:image-run:
     desc: Start the read-only images and check the same-origin proxy
-    deps: [image]
+    deps: [image, dev:tls]
     env: &compose-env
       CASECOUNT_OIDC_CLIENT_SECRET:
         sh: python -c "import secrets; print(secrets.token_urlsafe())"
     cmds:
       - defer: '{{.COMPOSE}} --profile app -p casecount-check down -v'
       - '{{.COMPOSE}} --profile app -p casecount-check up --wait --wait-timeout 120'
-      - curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:3000/config.json
-      - curl -fsS http://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
       - curl -fsS http://127.0.0.1:3200/healthz
       - curl -fsS http://127.0.0.1:3200/en-US/privacy/ -o /dev/null
+      - curl -fsS --cacert .tmp/tls/local.pem --retry 5 --retry-connrefused https://127.0.0.1:3000/config.json
+      - curl -fsS --cacert .tmp/tls/local.pem https://127.0.0.1:3000/v1/auth/sign-in -o /dev/null
+      - curl -fsS --cacert .tmp/tls/local.pem https://127.0.0.1:3000/en-US/join -o /dev/null
+      - test "$(curl -sS --cacert .tmp/tls/local.pem -o /dev/null -w '%{http_code}' https://127.0.0.1:3000/v1/oidc/crew/callback)" = 401
       - curl -fsSL http://127.0.0.1:3100/de-DE/guides/units -o /dev/null
 
   install:web:
@@ -328,6 +330,24 @@ tasks:
       - oapi-codegen -package gen -generate types,std-http -exclude-tags Authentication -o internal/api/gen/api.gen.go api/openapi.yaml
       - pnpm --dir packages/api-client exec openapi-typescript ../../api/openapi.yaml -o src/schema.ts
 
+  dev:tls:
+    desc: Prepare the loopback certificate for the demo
+    run: once
+    status:
+      - test -s .tmp/tls/local.key && openssl x509 -in .tmp/tls/local.pem -checkend 86400 -noout
+    cmds:
+      - |
+        set -eu
+        mkdir -p -m 700 .tmp/tls
+        chmod 700 .tmp/tls
+        umask 077
+        temp=$(mktemp -d .tmp/tls/build.XXXXXX)
+        openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$temp/local.key" -out "$temp/local.pem"
+        mv "$temp"/local.* .tmp/tls/
+        rmdir "$temp"
+        # The parent directory is private. The two containers mount individual files as non-root users.
+        chmod 444 .tmp/tls/local.key .tmp/tls/local.pem
+
   image:
     desc: Build local API, stub, app, docs and landing images
     run: once
@@ -336,8 +356,8 @@ tasks:
       - '{{.COMPOSE}} --profile app build migrate oidc-stub app docs landing'
 
   up:
-    desc: Start the local warehouse at http://127.0.0.1:3000
-    deps: [image]
+    desc: Start the local warehouse at https://127.0.0.1:3000
+    deps: [image, dev:tls]
     env: *compose-env
     cmds:
       - '{{.COMPOSE}} --profile app up --wait --wait-timeout 120'
@@ -355,17 +375,18 @@ tasks:
       - '{{.COMPOSE}} --profile app down -v'
 
   dev:
+    deps: [dev:tls]
     desc: Start the database and stub, migrate and reload the API on changes
     env:
       CASECOUNT_OIDC_CLIENT_SECRET:
         sh: python -c "import secrets; print(secrets.token_urlsafe())"
+      SSL_CERT_FILE: "{{.ROOT_DIR}}/.tmp/tls/local.pem"
       CASECOUNT_LISTEN_ADDR: 127.0.0.1:8080
       CASECOUNT_METRICS_ADDR: 127.0.0.1:9090
-      CASECOUNT_PUBLIC_URL: http://127.0.0.1:3000
+      CASECOUNT_PUBLIC_URL: https://127.0.0.1:3000
       CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
-      CASECOUNT_OIDC_ISSUER: http://127.0.0.1:8081
+      CASECOUNT_OIDC_ISSUER: https://127.0.0.1:8081
       CASECOUNT_OIDC_CLIENT_ID: casecount
-      CASECOUNT_ALLOWED_EMAILS: crew@example.org
       CASECOUNT_DATABASE_URL: postgres://casecount_app@127.0.0.1:5432/casecount?sslmode=disable
       CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@127.0.0.1:5432/casecount?sslmode=disable
     cmds:
@@ -375,9 +396,9 @@ tasks:
 
   dev:web:
     desc: Start Nuxt with the development API proxy
-    deps: [install:web]
+    deps: [install:web, dev:tls]
     cmds:
-      - pnpm --dir apps/app exec nuxt dev
+      - pnpm --dir apps/app exec nuxt dev --https --ssl-cert ../../.tmp/tls/local.pem --ssl-key ../../.tmp/tls/local.key
 
   clean:
     desc: Remove local build and test output

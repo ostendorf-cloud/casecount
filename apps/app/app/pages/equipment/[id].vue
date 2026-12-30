@@ -63,7 +63,7 @@ async function record() {
     <template v-else>
       <header>
         <h1 ref="heading" tabindex="-1">{{ item.name }}</h1>
-        <div class="row">
+        <div v-if="data.canEdit" class="row">
           <UiButton variant="outline" @click="editing = true">{{ t('edit') }}</UiButton><UiButton
             variant="outline"
             :disabled="busy"
@@ -74,7 +74,13 @@ async function record() {
       </header>
       <p>{{ [item.manufacturer, item.category, t(item.tracking)].filter(Boolean).join(' · ') }}</p>
       <p v-if="item.description">{{ item.description }}</p>
-      <ProductForm v-if="editing" :busy="busy" :item="item" @save="update" @cancel="editing = false" />
+      <ProductForm
+        v-if="editing && data.canEdit"
+        :busy="busy"
+        :item="item"
+        @save="update"
+        @cancel="editing = false"
+      />
       <JobDays v-model:first="firstDay" v-model:last="lastDay" />
       <p v-if="unavailable" role="alert">{{ t('error') }}</p>
       <section v-if="impacts.length">
@@ -97,7 +103,7 @@ async function record() {
       <strong v-if="item.archived_at">{{ t('archived') }}</strong>
       <section v-if="item.tracking === 'unit'">
         <h2>{{ t('unit') }}</h2>
-        <form v-if="!item.archived_at" class="filters" @submit.prevent="add(quantity)">
+        <form v-if="data.canEdit && !item.archived_at" class="filters" @submit.prevent="add(quantity)">
           <label
             >{{ t('quantity')
             }}<input v-model.number="quantity" type="number" min="1" max="100" required /></label
@@ -109,10 +115,12 @@ async function record() {
             <strong>{{ t('number') }} {{ unit.number }}</strong
             ><span>{{ unit.serial_number }}</span
             ><span>{{ t(unit.state) }}</span
-            ><UiButton variant="outline" @click="selected = { ...unit }">{{ t('edit') }}</UiButton>
+            ><UiButton v-if="data.canEdit" variant="outline" @click="selected = { ...unit }">{{
+              t('edit')
+            }}</UiButton>
           </header>
           <p>{{ unit.note }}</p>
-          <form v-if="selected && selected.id === unit.id" @submit.prevent="updateUnit">
+          <form v-if="data.canEdit && selected && selected.id === unit.id" @submit.prevent="updateUnit">
             <label>{{ t('serial') }}<input v-model="selected.serial_number" maxlength="120" /></label>
             <label
               >{{ t('state')
@@ -133,7 +141,7 @@ async function record() {
         </article>
       </section>
       <section v-else>
-        <form v-if="!item.archived_at" @submit.prevent="record">
+        <form v-if="data.canEdit && !item.archived_at" @submit.prevent="record">
           <label
             >{{ t('delta')
             }}<input v-model.number="entry.delta" type="number" min="-1000000" max="1000000" required
@@ -156,7 +164,7 @@ async function record() {
             <strong>{{ line.delta > 0 ? '+' : '' }}{{ line.delta }} · {{ t(line.reason) }}</strong
             ><time :datetime="line.created_at">{{ new Date(line.created_at).toLocaleString(locale) }}</time>
           </header>
-          {{ line.note }}
+          <span v-if="line.created_by === null">{{ t('anonymous') }} · </span>{{ line.note }}
         </article>
       </section>
       <NuxtLink v-if="route.query.cursor" :to="{ query: {} }">{{ t('first') }}</NuxtLink>

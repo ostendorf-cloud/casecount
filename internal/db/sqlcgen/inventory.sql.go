@@ -33,22 +33,6 @@ func (q *Queries) AddUnits(ctx context.Context, arg AddUnitsParams) error {
 	return err
 }
 
-const admit = `-- name: Admit :exec
-SELECT admit($1::uuid,$2::text,$3::text)
-`
-
-type AdmitParams struct {
-	Person      uuid.UUID `json:"person"`
-	Address     string    `json:"address"`
-	DisplayName string    `json:"display_name"`
-}
-
-// SPDX-License-Identifier: Elastic-2.0
-func (q *Queries) Admit(ctx context.Context, arg AdmitParams) error {
-	_, err := q.db.Exec(ctx, admit, arg.Person, arg.Address, arg.DisplayName)
-	return err
-}
-
 const allocate = `-- name: Allocate :one
 UPDATE businesses SET next_unit_number=next_unit_number+$2::integer,updated_at=now()
 WHERE id=$1 RETURNING next_unit_number
@@ -82,23 +66,24 @@ func (q *Queries) Archive(ctx context.Context, arg ArchiveParams) error {
 }
 
 const business = `-- name: Business :one
-SELECT id FROM businesses WHERE id=$1
+SELECT role FROM business_members WHERE business_id=$1 AND public.active_user()
 `
 
-func (q *Queries) Business(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, business, id)
-	var id_2 uuid.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
+func (q *Queries) Business(ctx context.Context, businessID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, business, businessID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }
 
 const businesses = `-- name: Businesses :many
-SELECT id,name FROM businesses ORDER BY id LIMIT 100
+SELECT b.id,b.name,m.role FROM businesses b JOIN business_members m ON m.business_id=b.id ORDER BY b.id LIMIT 100
 `
 
 type BusinessesRow struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+	Role string    `json:"role"`
 }
 
 func (q *Queries) Businesses(ctx context.Context) ([]BusinessesRow, error) {
@@ -110,7 +95,7 @@ func (q *Queries) Businesses(ctx context.Context) ([]BusinessesRow, error) {
 	items := []BusinessesRow{}
 	for rows.Next() {
 		var i BusinessesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Role); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -121,8 +106,19 @@ func (q *Queries) Businesses(ctx context.Context) ([]BusinessesRow, error) {
 	return items, nil
 }
 
+const canDelete = `-- name: CanDelete :one
+SELECT can_delete($1::uuid)::boolean
+`
+
+func (q *Queries) CanDelete(ctx context.Context, person uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, canDelete, person)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const change = `-- name: Change :exec
-INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6)
+INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6::uuid)
 `
 
 type ChangeParams struct {
@@ -158,12 +154,12 @@ type ChangesParams struct {
 }
 
 type ChangesRow struct {
-	ID        uuid.UUID `json:"id"`
-	Delta     int32     `json:"delta"`
-	Reason    string    `json:"reason"`
-	Note      string    `json:"note"`
-	CreatedBy uuid.UUID `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID  `json:"id"`
+	Delta     int32      `json:"delta"`
+	Reason    string     `json:"reason"`
+	Note      string     `json:"note"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 func (q *Queries) Changes(ctx context.Context, arg ChangesParams) ([]ChangesRow, error) {
@@ -196,6 +192,15 @@ func (q *Queries) Changes(ctx context.Context, arg ChangesParams) ([]ChangesRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const cleanupAccount = `-- name: CleanupAccount :exec
+SELECT cleanup_account($1::uuid)
+`
+
+func (q *Queries) CleanupAccount(ctx context.Context, person uuid.UUID) error {
+	_, err := q.db.Exec(ctx, cleanupAccount, person)
+	return err
 }
 
 const createProduct = `-- name: CreateProduct :one
@@ -282,6 +287,56 @@ func (q *Queries) EditUnit(ctx context.Context, arg EditUnitParams) (uuid.UUID, 
 	return product_id, err
 }
 
+const grantInvitation = `-- name: GrantInvitation :exec
+SELECT grant_invitation($1::uuid,$2::uuid,$3::uuid,$4::text,$5::uuid)
+`
+
+type GrantInvitationParams struct {
+	Invitation uuid.UUID `json:"invitation"`
+	Person     uuid.UUID `json:"person"`
+	Business   uuid.UUID `json:"business"`
+	MemberRole string    `json:"member_role"`
+	Binding    uuid.UUID `json:"binding"`
+}
+
+func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams) error {
+	_, err := q.db.Exec(ctx, grantInvitation,
+		arg.Invitation,
+		arg.Person,
+		arg.Business,
+		arg.MemberRole,
+		arg.Binding,
+	)
+	return err
+}
+
+const invitationEmails = `-- name: InvitationEmails :one
+SELECT invitation_emails($1::uuid,$2::uuid[])::jsonb
+`
+
+type InvitationEmailsParams struct {
+	Business uuid.UUID   `json:"business"`
+	Ids      []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) InvitationEmails(ctx context.Context, arg InvitationEmailsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, invitationEmails, arg.Business, arg.Ids)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const lockBusiness = `-- name: LockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE
+`
+
+func (q *Queries) LockBusiness(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockBusiness, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockProduct = `-- name: LockProduct :one
 SELECT id,tracking,archived_at FROM products WHERE business_id=$1 AND id=$2 FOR UPDATE
 `
@@ -342,6 +397,64 @@ func (q *Queries) LockUnitProduct(ctx context.Context, arg LockUnitProductParams
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const members = `-- name: Members :many
+SELECT members($1::uuid,$2::uuid)::jsonb
+`
+
+type MembersParams struct {
+	Business uuid.UUID `json:"business"`
+	AfterID  uuid.UUID `json:"after_id"`
+}
+
+func (q *Queries) Members(ctx context.Context, arg MembersParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, members, arg.Business, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const membershipChange = `-- name: MembershipChange :one
+SELECT change_membership($1::uuid,$2::uuid,$3::text)::text
+`
+
+type MembershipChangeParams struct {
+	Business uuid.UUID `json:"business"`
+	Person   uuid.UUID `json:"person"`
+	NewRole  string    `json:"new_role"`
+}
+
+func (q *Queries) MembershipChange(ctx context.Context, arg MembershipChangeParams) (string, error) {
+	row := q.db.QueryRow(ctx, membershipChange, arg.Business, arg.Person, arg.NewRole)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const pending = `-- name: Pending :one
+SELECT pending($1::text)::boolean
+`
+
+// SPDX-License-Identifier: Elastic-2.0
+func (q *Queries) Pending(ctx context.Context, address string) (bool, error) {
+	row := q.db.QueryRow(ctx, pending, address)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const products = `-- name: Products :many
@@ -427,6 +540,48 @@ func (q *Queries) Products(ctx context.Context, arg ProductsParams) ([]ProductsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const recipient = `-- name: Recipient :one
+SELECT recipient($1::uuid,$2::text)::uuid
+`
+
+type RecipientParams struct {
+	Business uuid.UUID `json:"business"`
+	Address  string    `json:"address"`
+}
+
+func (q *Queries) Recipient(ctx context.Context, arg RecipientParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, recipient, arg.Business, arg.Address)
+	var column_1 uuid.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const signIn = `-- name: SignIn :exec
+SELECT sign_in($1::uuid,$2::text,$3::text)
+`
+
+type SignInParams struct {
+	Person      uuid.UUID `json:"person"`
+	Address     string    `json:"address"`
+	DisplayName string    `json:"display_name"`
+}
+
+func (q *Queries) SignIn(ctx context.Context, arg SignInParams) error {
+	_, err := q.db.Exec(ctx, signIn, arg.Person, arg.Address, arg.DisplayName)
+	return err
+}
+
+const tryLockBusiness = `-- name: TryLockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE NOWAIT
+`
+
+func (q *Queries) TryLockBusiness(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, tryLockBusiness, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const units = `-- name: Units :many

@@ -16,21 +16,28 @@ export function useWarehouse() {
   const query = useQuery({
     key: () => ['warehouse', route.fullPath],
     staleTime: 0,
+    gcTime: 0,
     query: async () => {
       const me = unwrap(await $api.GET('/v1/me'))
       const business = me.businesses[0]
-      if (!business) throw new Error('No business')
+      if (!business) {
+        location.replace(
+          '/' + (localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US') + '/account',
+        )
+        throw new Error('No business')
+      }
       path.business_id = business.id
       path.product_id = pid.value
       const tracking = route.query.tracking
       const result: {
+        canEdit: boolean
         business: string
         product?: Models['Product']
         products: Models['Product'][]
         units: Models['Unit'][]
         changes: Models['Change'][]
         next?: string
-      } = { business: business.name, products: [], units: [], changes: [] }
+      } = { canEdit: canPack(business.role), business: business.name, products: [], units: [], changes: [] }
       const params = { path, query: { cursor: cursor.value } }
       if (!pid.value) {
         const page = unwrap(

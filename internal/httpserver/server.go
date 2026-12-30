@@ -24,7 +24,10 @@ import (
 	"time"
 )
 
-type server struct{ pool *pgxpool.Pool }
+type server struct {
+	pool *pgxpool.Pool
+	auth *auth.Service
+}
 type principal struct{}
 
 func person(r *http.Request) accounts.Account {
@@ -32,7 +35,7 @@ func person(r *http.Request) accounts.Account {
 }
 func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 	mux := http.NewServeMux()
-	gen.HandlerWithOptions(server{p}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
+	gen.HandlerWithOptions(server{p, s}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
 	mux.HandleFunc("POST /v1/auth/sign-out", func(w http.ResponseWriter, r *http.Request) {
 		if s.Logout(w, r) != nil {
 			problem(w, 403, "forbidden")
@@ -40,6 +43,10 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("POST /v1/account/deletion/start", func(w http.ResponseWriter, r *http.Request) { beginFlow(w, r, s, true) })
+	mux.HandleFunc("POST /v1/account/deletion/confirm", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, true) })
+	mux.HandleFunc("POST /v1/invitation/accept", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, false) })
+	publicMethods := map[string]string{"/v1/invitation/start": "POST", "/v1/oidc/crew/callback": "GET"}
 	limiter := auth.NewLimiter(30, time.Minute, time.Now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -53,6 +60,35 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
+		if strings.Contains(r.URL.Path, "/invitation") || strings.HasPrefix(r.URL.Path, "/v1/account/") || strings.HasPrefix(r.URL.Path, "/v1/oidc/") {
+			if ok, _ := limiter.Allow(auth.ClientKey(r, c.ProxyHeader)); !ok {
+				problem(w, 429, "forbidden")
+				return
+			}
+		}
+		if method, public := publicMethods[r.URL.Path]; public {
+			if r.Method != method {
+				w.Header().Set("Allow", method)
+				problem(w, 405, "method_not_allowed")
+				return
+			}
+			if method == "POST" {
+				if r.Header.Get("Origin") != c.Public {
+					fail(w, errForbidden)
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, 4096)
+				beginFlow(w, r, s, false)
+				return
+			}
+			target, e := s.Complete(w, r)
+			if e != nil {
+				problem(w, 401, "unauthorized")
+				return
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
 		if r.Method == "GET" {
 			switch r.URL.Path {
 			case "/healthz":
@@ -98,7 +134,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		_, pattern := mux.Handler(r)
 		if pattern == "" {
 			var methods []string
-			for _, method := range []string{"GET", "HEAD", "POST", "PATCH"} {
+			for _, method := range []string{"GET", "HEAD", "POST", "PATCH", "DELETE"} {
 				probe := r.Clone(ctx)
 				probe.Method = method
 				if _, match := mux.Handler(probe); match != "" {
@@ -139,7 +175,20 @@ func writeProblem(w http.ResponseWriter, n int, code gen.ProblemCode, provider *
 func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError
 	var warning *warning
+	var refusal accounts.InvitationError
 	switch {
+	case errors.Is(e, accounts.ErrUnauthorized):
+		problem(w, 401, "unauthorized")
+	case errors.Is(e, accounts.ErrLimited):
+		problem(w, 429, "forbidden")
+	case errors.Is(e, accounts.ErrConflict), errors.As(e, &pg) && (pg.Code == "55P03" || pg.Code == "CC002"):
+		problem(w, 409, "conflict")
+	case errors.Is(e, accounts.ErrForbidden), errors.Is(e, accounts.ErrFreshAuthenticationRequired), errors.As(e, &refusal):
+		problem(w, 403, "forbidden")
+	case errors.Is(e, errLastOwner):
+		problem(w, 409, "last_owner")
+	case errors.Is(e, errForbidden):
+		problem(w, 403, "forbidden")
 	case errors.Is(e, pgx.ErrNoRows):
 		problem(w, 404, "not_found")
 	case errors.As(e, &warning):
@@ -168,17 +217,60 @@ func fail(w http.ResponseWriter, e error) {
 		problem(w, 500, "internal_error")
 	}
 }
-func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, fn func(*q.Queries) (any, error)) {
+
+type permission int
+
+const (
+	self permission = iota + 1
+	view
+	equipment
+	editJob
+	manage
+	revoke
+	leave
+)
+
+var errForbidden = errors.New("forbidden")
+
+func permits(action permission, role string) bool {
+	if action == leave {
+		return gen.Role(role).Valid()
+	}
+	switch role {
+	case "owner":
+		return action == view || action == equipment || action == editJob || action == manage || action == revoke
+	case "warehouse":
+		return action == view || action == equipment || action == editJob
+	case "office":
+		return action == view || action == editJob
+	case "read_only":
+		return action == view
+	}
+	return false
+}
+func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) {
 	ctx := r.Context()
 	var result any
 	e := db.InUserTx(ctx, s.pool, person(r).ID, func(tx *q.Queries) error {
-		if b != nil {
-			if _, e := tx.Business(ctx, *b); e != nil {
-				return e
-			}
-		}
+		var role string
 		var err error
-		result, err = fn(tx)
+		if b != nil {
+			if action != view && action != revoke {
+				if _, err = tx.LockBusiness(ctx, *b); err != nil {
+					return err
+				}
+			}
+			role, err = tx.Business(ctx, *b)
+			if err != nil {
+				return err
+			}
+			if !permits(action, role) {
+				return errForbidden
+			}
+		} else if action != self {
+			return errForbidden
+		}
+		result, err = fn(tx, role)
 		return err
 	})
 	if e != nil {
@@ -193,7 +285,7 @@ func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, fn func
 	_ = json.NewEncoder(w).Encode(result)
 }
 func (s server) CurrentUser(w http.ResponseWriter, r *http.Request) {
-	s.do(w, r, nil, func(tx *q.Queries) (any, error) {
+	s.do(w, r, nil, self, func(tx *q.Queries, _ string) (any, error) {
 		u := person(r)
 		name, e := tx.UserName(r.Context(), u.ID)
 		if e != nil {

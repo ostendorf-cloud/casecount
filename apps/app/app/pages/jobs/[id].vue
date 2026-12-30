@@ -12,8 +12,9 @@ const path = useLocalePath()
     </div>
     <p v-if="!error && !data?.job" role="status">{{ t('loading') }}</p>
     <JobEditor
-      v-if="data?.job"
+      v-if="data?.job && !['forbidden', 'not_found', 'unauthorized'].includes(error?.message || '')"
       :key="data.job.id"
+      :role="data.role"
       :initial="data.job.review"
       :business="data.path.business_id"
       :job="data.job.id"

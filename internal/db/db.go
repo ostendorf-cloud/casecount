@@ -23,7 +23,7 @@ var access string
 
 func Accounts() accounts.PostgresConfig { return accounts.PostgresConfig{Schema: "accounts_go"} }
 
-func Migrate(ctx context.Context, p *pgxpool.Pool, name string, down bool) error {
+func Migrate(ctx context.Context, p *pgxpool.Pool, name, owner string, down bool) error {
 	conn := stdlib.OpenDBFromPool(p)
 	defer func() { _ = conn.Close() }()
 	files, err := fs.Sub(migrations, "migrations")
@@ -56,6 +56,10 @@ func Migrate(ctx context.Context, p *pgxpool.Pool, name string, down bool) error
 			return err
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO businesses(name) SELECT $1 WHERE NOT EXISTS(SELECT 1 FROM businesses)", name)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "SELECT initialize_owner($1)", owner)
 		return err
 	})
 }

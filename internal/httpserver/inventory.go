@@ -73,7 +73,7 @@ func detail(ctx context.Context, tx *q.Queries, b, id uuid.UUID) (any, error) {
 	return rows[0], nil
 }
 func (s server) ListProducts(w http.ResponseWriter, r *http.Request, b uuid.UUID, p gen.ListProductsParams) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) {
 		after, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e
@@ -87,10 +87,10 @@ func (s server) ListProducts(w http.ResponseWriter, r *http.Request, b uuid.UUID
 	})
 }
 func (s server) GetProduct(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) { return detail(r.Context(), tx, b, id) })
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) { return detail(r.Context(), tx, b, id) })
 }
 func (s server) CreateProduct(w http.ResponseWriter, r *http.Request, b uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.NewProduct
 		if !read(r, &v) || !fields(&v.Name, v.Manufacturer, v.Category, v.Description) || !kindOK(string(v.Tracking)) {
 			return nil, errInvalid
@@ -103,7 +103,7 @@ func (s server) CreateProduct(w http.ResponseWriter, r *http.Request, b uuid.UUI
 	})
 }
 func (s server) EditProduct(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.ProductEdit
 		if !read(r, &v) || v == (gen.ProductEdit{}) || !fields(v.Name, v.Manufacturer, v.Category, v.Description) || v.Tracking != nil && !kindOK(string(*v.Tracking)) {
 			return nil, errInvalid
@@ -116,7 +116,7 @@ func (s server) EditProduct(w http.ResponseWriter, r *http.Request, b, id uuid.U
 	})
 }
 func (s server) archive(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, on bool) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		if _, e := tx.LockProduct(r.Context(), q.LockProductParams{BusinessID: b, ID: id}); e != nil {
 			return nil, e
 		}
@@ -130,7 +130,7 @@ func (s server) RestoreProduct(w http.ResponseWriter, r *http.Request, b, id uui
 	s.archive(w, r, b, id, false)
 }
 func (s server) AddUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.UnitBatch
 		if !read(r, &v) {
 			return nil, errInvalid
@@ -139,7 +139,7 @@ func (s server) AddUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 	})
 }
 func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.UnitEdit
 		if !read(r, &v) || (v.Note == nil && v.SerialNumber == nil && v.State == nil) || !textOK(val(v.Note), 1000) || !textOK(val(v.SerialNumber), 120) {
 			return nil, errInvalid
@@ -163,7 +163,7 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 	})
 }
 func (s server) ChangeStock(w http.ResponseWriter, r *http.Request, b, id uuid.UUID) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, equipment, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.NewChange
 		if !read(r, &v) || !textOK(val(v.Note), 1000) || v.Reason != "purchase" && v.Reason != "loss" && v.Reason != "correction" {
 			return nil, errInvalid
@@ -172,7 +172,7 @@ func (s server) ChangeStock(w http.ResponseWriter, r *http.Request, b, id uuid.U
 	})
 }
 func (s server) ListUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, p gen.ListUnitsParams) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) {
 		after, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e
@@ -189,7 +189,7 @@ func (s server) ListUnits(w http.ResponseWriter, r *http.Request, b, id uuid.UUI
 	})
 }
 func (s server) ListChanges(w http.ResponseWriter, r *http.Request, b, id uuid.UUID, p gen.ListChangesParams) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) {
 		after, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e

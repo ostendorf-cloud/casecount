@@ -6,13 +6,13 @@ api:
   ingressEnabled: true
   ingressClassName: "on"
   ingressTlsSecret: "456"
-  allowedEmails: [crew@example.org]
   oidcIssuer: https://login.example.org/realms/crew
   oidcClientId: casecount
   databaseUrlSecretName: casecount-database
   accountsDatabaseUrlSecretName: casecount-database-accounts
   oidcClientSecretName: casecount-oidc
 migrate:
+  ownerEmail: crew@example.org
   businessName: Demo
   databaseUrlSecretName: casecount-database-owner
 app:

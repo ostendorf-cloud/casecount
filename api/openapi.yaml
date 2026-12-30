@@ -10,6 +10,8 @@ info:
 servers:
   - url: /
 tags:
+  - name: Membership
+    description: Business access
   - name: Authentication
     description: Browser sessions
   - name: Inventory
@@ -17,6 +19,350 @@ tags:
 security:
   - session: []
 paths:
+  /v1/oidc/crew/callback:
+    get:
+      operationId: completeProvider
+      summary: Complete provider authentication
+      description: Check browser binding and state, then redirect to the join or deletion confirmation page.
+      tags: [Authentication]
+      security: []
+      parameters:
+        - {in: query, name: state, required: true, schema: {type: string}, description: Browser attempt identifier.}
+        - {in: query, name: code, schema: {type: string}, description: Single-use provider code.}
+      responses:
+        "303":
+          description: Continue in the browser.
+        default:
+          description: Authentication refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/account/deletion/confirm:
+    post:
+      operationId: confirmDeletion
+      summary: Disable this account after fresh browser authentication
+      description: Disable this account after fresh browser authentication. Requires the current session, matching Origin and X-CSRF-Token, explicit confirmation and the short-lived browser challenge from fresh OIDC authentication. Available after removal. The last active owner receives 409. A busy business also returns 409 with code conflict. Restart deletion to retry.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Confirmation"
+      responses:
+        "204":
+          description: Disable this account after fresh browser authentication
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/account/deletion/start:
+    post:
+      operationId: startDeletion
+      summary: Request fresh authentication to delete this account
+      description: Request fresh authentication to delete this account. Requires a current session, matching Origin and X-CSRF-Token, including after business removal. Complete fresh OIDC authentication as the same account to receive the deletion challenge.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          description: Request fresh authentication to delete this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/invitation/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Confirm the invitation attached to this session
+      description: Confirm the invitation attached to this session. Requires the session bound to the invitation by verified OIDC sign-in, matching Origin and X-CSRF-Token, and explicit confirmation. No existing membership is required.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Confirmation"
+      responses:
+        "204":
+          description: Confirm the invitation attached to this session
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/invitation/start:
+    post:
+      operationId: startInvitation
+      summary: Accept a link and start provider sign-in
+      description: Accept a link and start provider sign-in. Requires the public Origin and a proof from the link fragment.
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Join"
+      responses:
+        "200":
+          description: Accept a link and start provider sign-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/invitations/{invitation_id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: Revoke an open invitation as an owner. Retry after a 409 if another request holds the business lock.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: invitation_id
+          required: true
+          description: Identifier of the invitation.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Revoke an invitation
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/invitations:
+    post:
+      operationId: inviteMember
+      summary: Create a single-use invitation valid for seven days
+      description: Create a single-use invitation valid for seven days. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Invite"
+      responses:
+        "200":
+          description: Create a single-use invitation valid for seven days
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 if the recipient is already a member.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    get:
+      operationId: listInvitations
+      summary: List open invitations without proofs
+      description: List open invitations without proofs. Requires a current session and permission in this business.
+      tags: [Membership]
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          description: Maximum number of results per page. Defaults to 50.
+          schema: {type: integer, format: int32, minimum: 1, maximum: 64}
+          example: 1
+        - in: query
+          name: cursor
+          description: Last ID of the previous page.
+          schema: {type: string, maxLength: 36}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "200":
+          description: List open invitations without proofs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPage"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/leave:
+    post:
+      operationId: leaveBusiness
+      summary: Leave the business
+      description: Leave the business. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Leave the business
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/members/{user_id}:
+    delete:
+      operationId: removeMember
+      summary: Remove a member
+      description: Remove a member. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: user_id
+          required: true
+          description: Identifier of the user.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Remove a member
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      operationId: changeRole
+      summary: Set the role of a member
+      description: Set the role of a member. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: user_id
+          required: true
+          description: Identifier of the user.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChange"
+      responses:
+        "204":
+          description: Set the role of a member
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/members:
+    get:
+      operationId: listMembers
+      summary: List members as an owner
+      description: List members as an owner. Requires a current session and permission in this business.
+      tags: [Membership]
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: limit
+          description: Maximum number of results per page. Defaults to 50.
+          schema: {type: integer, format: int32, minimum: 1, maximum: 100}
+          example: 1
+        - in: query
+          name: cursor
+          description: Last ID of the previous page.
+          schema: {type: string, maxLength: 36}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "200":
+          description: List members as an owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberPage"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /v1/me:
     get:
       operationId: currentUser
@@ -39,6 +385,7 @@ paths:
                 businesses:
                   - id: 019b72cd-bdce-7541-8069-78490982a211
                     name: Mixer
+                    role: owner
         default:
           description: Request refused
           content:
@@ -1086,10 +1433,89 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    Confirmation:
+      type: object
+      description: Confirmation fields for business membership.
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm: {type: boolean, enum: [true], example: true}
+    Join:
+      type: object
+      description: Join fields for business membership.
+      additionalProperties: false
+      required: [proof]
+      properties:
+        proof: {type: string, writeOnly: true, maxLength: 128}
+    Link:
+      type: object
+      description: Link fields for business membership.
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {type: string, format: uri, example: "https://example.org/join"}
+    InvitationPage:
+      type: object
+      description: InvitationPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Invitation"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    Invitation:
+      type: object
+      description: Invitation fields for business membership.
+      additionalProperties: false
+      required: [id, role, expires_at]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        role: {$ref: "#/components/schemas/Role"}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        expires_at: {type: string, format: date-time, example: "2027-01-01T10:00:00Z"}
+    Invite:
+      type: object
+      description: Invite fields for business membership.
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
+    MemberPage:
+      type: object
+      description: MemberPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Member"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    RoleChange:
+      type: object
+      description: RoleChange fields for business membership.
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: "#/components/schemas/Role"}
+    Member:
+      type: object
+      description: Member fields for business membership.
+      additionalProperties: false
+      required: [id, name, email, role]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        name: {type: string, example: Crew}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
+    Role:
+      type: string
+      enum: [owner, office, warehouse, read_only]
+      example: owner
+      description: Permissions within one business.
     Business:
       type: object
       additionalProperties: false
       properties:
+        role:
+          $ref: "#/components/schemas/Role"
         id:
           type: string
           format: uuid
@@ -1102,6 +1528,7 @@ components:
       required:
         - id
         - name
+        - role
       description: Business fields for warehouse inventory.
     Me:
       type: object
@@ -1381,6 +1808,7 @@ components:
           maxLength: 1000
           example: Warehouse
         created_by:
+          nullable: true
           type: string
           format: uuid
           example: 019b72cd-bdce-7541-8069-78490982a211
@@ -1740,6 +2168,7 @@ components:
             - internal_error
             - conflict
             - reservation_conflict
+            - last_owner
             - stale_job
             - invalid_pick
           example: invalid_request

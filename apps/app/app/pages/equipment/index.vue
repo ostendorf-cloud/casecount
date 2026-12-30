@@ -45,9 +45,14 @@ function search() {
         <small>{{ data?.business }}</small>
         <h1 ref="heading" tabindex="-1">{{ t('equipment') }}</h1>
       </div>
-      <UiButton @click="adding = true">{{ t('add') }}</UiButton>
+      <UiButton v-if="data?.canEdit && !error" @click="adding = true">{{ t('add') }}</UiButton>
     </header>
-    <ProductForm v-if="adding" :busy="busy" @save="product" @cancel="adding = false" />
+    <ProductForm
+      v-if="adding && data?.canEdit && !error"
+      :busy="busy"
+      @save="product"
+      @cancel="adding = false"
+    />
     <p v-if="message" role="status">{{ t(message) }}</p>
     <form class="filters" @submit.prevent="search">
       <label>{{ t('search') }}<input v-model="q" type="search" maxlength="120" /></label>

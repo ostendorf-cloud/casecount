@@ -65,8 +65,6 @@ spec:
               value: {{ .Values.publicUrl | quote }}
             - name: CASECOUNT_ALLOWED_HOSTS
               value: {{ prepend $values.allowedHosts (include "casecount.host" .) | uniq | join "," | quote }}
-            - name: CASECOUNT_ALLOWED_EMAILS
-              value: {{ join "," $values.allowedEmails | quote }}
             - name: CASECOUNT_OIDC_ISSUER
               value: {{ $values.oidcIssuer | quote }}
             - name: CASECOUNT_OIDC_CLIENT_ID

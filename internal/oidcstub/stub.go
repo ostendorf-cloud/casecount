@@ -92,6 +92,15 @@ func (s *Stub) Handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /authorize", s.authorize)
 	mux.HandleFunc("POST /token", s.token)
+	mux.HandleFunc("GET /demo/{identity}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("identity")
+		if name != "warehouse" && name != "crew" {
+			http.NotFound(w, r)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "demo-identity", Value: name, Path: "/authorize", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /jwks", s.jwks)
 	return mux
 }
@@ -130,7 +139,21 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid redirect address", http.StatusInternalServerError)
 		return
 	}
+	if q.Get("max_age") == "0" {
+		// OIDC auth_time has second precision and must follow the challenge.
+		now := time.Now()
+		timer := time.NewTimer(now.Truncate(time.Second).Add(time.Second).Sub(now))
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	code := rand.Text()
+	if cookie, err := r.Cookie("demo-identity"); err == nil && cookie.Value == "warehouse" {
+		o.Claims = map[string]any{"email": "warehouse@example.org", "name": "Warehouse", "sub": "warehouse", "email_verified": true}
+	}
 	s.mu.Lock()
 	s.grants[code] = grant{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: o.RedirectURLs[i], claims: maps.Clone(o.Claims)}
 	s.mu.Unlock()

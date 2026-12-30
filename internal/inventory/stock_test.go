@@ -24,7 +24,8 @@ func TestWarehouse(t *testing.T) {
 	}
 	user, e := uuid.NewV7()
 	must(e)
-	must(q.New(c.App).Admit(ctx, q.AdmitParams{Person: user, Address: "team@example.org", DisplayName: "Demo"}))
+	_, e = c.Owner.Exec(ctx, "SELECT admit($1, $2, $3)", user, "team@example.org", "Demo")
+	must(e)
 	var b, u, p uuid.UUID
 	run := func(fn func(*q.Queries) error) error { return db.InUserTx(ctx, c.App, user, fn) }
 	must(run(func(tx *q.Queries) error {
@@ -88,8 +89,8 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	must(db.Migrate(ctx, c.Owner, "Demo", true))
-	must(db.Migrate(ctx, c.Owner, "Demo", false))
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
 	must(run(func(tx *q.Queries) error {
 		lines, e := tx.Lines(ctx, q.LinesParams{BusinessID: b, JobID: job})
 		if e != nil {
@@ -158,7 +159,7 @@ func TestWarehouse(t *testing.T) {
 			t.Fatalf("%s expected %s, got %v", test.stmt, test.code, err)
 		}
 	}
-	if e = q.New(c.App).Admit(ctx, q.AdmitParams{Person: other}); e == nil {
+	if e = func() error { _, err := c.App.Exec(ctx, "SELECT admit($1,$2,$3)", other, "", ""); return err }(); e == nil {
 		t.Fatal("ambiguous admission")
 	}
 	must(pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {

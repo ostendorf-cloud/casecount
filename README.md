@@ -40,14 +40,20 @@ Tick **Packed** for each completed line and save. Use **Print packing list** for
 Use a private development machine with mise and Podman Compose. For Docker Compose set `COMPOSE="docker compose"`. The local database trusts connections on the Compose network and the loopback port. The stub signs anyone in as the demo account. Use only test data.
 
 1. Run `mise install`, then `mise exec -- task setup`. The commands below assume mise is active.
-2. Run `task up` and open <http://127.0.0.1:3000/en-US/sign-in>.
+2. Run `task up` with OpenSSL installed. Trust the generated loopback certificate `.tmp/tls/local.pem` in a separate development browser profile and open <https://127.0.0.1:3000/en-US/sign-in>. The certificate lasts 30 days. Keep `.tmp/tls/local.key` private.
 3. Sign in, choose **Add equipment**, name a mixer and save. Add three units and mark one defective. Expect three owned and two usable.
 4. Add cable as **Counted stock**. Record a purchase of 12 and a loss of -2. Reload the page to see 10.
 5. Run `task down` to stop and keep the data. A later `task up` uses the same volume. **`task reset` deletes the local database.**
 
+## Team access
+
+In **Account and team**, an owner can create a seven-day, single-use invitation. Send the link privately to the person whose verified email you entered. To try the demo, invite `warehouse@example.org` and visit <https://127.0.0.1:8081/demo/warehouse> in another browser profile before opening the link there. Use <https://127.0.0.1:8081/demo/crew> to switch back.
+
+Owners manage all actions. Office plans jobs. Warehouse maintains equipment and packs jobs. Read only can view inventory and jobs. Appoint another owner before the last owner leaves or deletes their account. Removal ends business access even for signed-in people. Deletion disables the Casecount account and queues profile cleanup. Stock history, notes and provider accounts remain. Unaccepted addressed links remain usable until expiry or revocation.
+
 ## ⚙️ Settings
 
-Serve the app and `/v1` on one origin. Register `<PUBLIC_URL>/v1/auth/callback` with Keycloak. Configure a confidential client for the authorization code flow with PKCE and verified email claims. Everyone on the address list has the same rights in the one business. Reload the service after changing settings. It checks the current list on every request.
+Serve the app and `/v1` on one origin. Register `<PUBLIC_URL>/v1/auth/callback` and `<PUBLIC_URL>/v1/oidc/crew/callback` with Keycloak. Configure a confidential client for the authorization code flow with PKCE and verified email claims. Set `CASECOUNT_OWNER_EMAIL` for migration. Only that verified address can claim initial ownership. A later migration keeps the original choice. Stop old replicas before migrating. Existing members other than the designated owner get warehouse access.
 
 See the settings for each command and image in [English](docs/04.reference/2.settings.md) or [German](docs/de/04.reference/2.settings.md). Keep migration credentials out of the serving process.
 
@@ -107,7 +113,7 @@ task --parallel check:landing-build check:landing-i18n check:landing-links check
 
 ## Self-hosting
 
-The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, the allowed email addresses, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
+The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, `migrate.ownerEmail`, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
 
 ## Releases
 

@@ -36,7 +36,7 @@ func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Co
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	origin := "http://" + srv.Listener.Addr().String()
-	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Allowed: []string{"crew@example.org"}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Client: "demo", ClientSecret: config.Secret(rand.Text())}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{origin + "/v1/auth/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewServer(stub.Handler())
@@ -57,7 +57,7 @@ func claims() map[string]any {
 	return map[string]any{"email": "crew@example.org", "sub": "demo", "name": "Crew", "email_verified": true}
 }
 func TestRouter(t *testing.T) {
-	base, stub, cfg, cluster := fixture(t, http.NotFoundHandler())
+	base, stub, _, cluster := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -90,6 +90,12 @@ func TestRouter(t *testing.T) {
 		}
 		if out != nil {
 			must(t, json.Unmarshal(data, out))
+		}
+		if status == 405 && res.Header.Get("Allow") == "" {
+			t.Fatal("missing Allow")
+		}
+		if status == 405 && req.URL.Path == "/v1/invitation/start" && res.Header.Get("Allow") != "POST" {
+			t.Fatal("expected POST")
 		}
 		return res.Header.Get("Location")
 	}
@@ -136,15 +142,39 @@ func TestRouter(t *testing.T) {
 	for path, m := range writes {
 		request(m, path, "", 403, "forbidden", nil)
 	}
+	request("POST", "/v1/invitation/start", "", 403, "forbidden", nil)
 	origin = base
+	request("GET", "/v1/invitation/start", "", 405, "method_not_allowed", nil)
+	request("POST", "/v1/oidc/crew/callback", "", 405, "method_not_allowed", nil)
 	request("GET", "/v1/unknown", "", 404, "not_found", nil)
 	request("POST", "/v1/me", "", 405, "method_not_allowed", nil)
 	var me gen.Me
 	request("GET", "/v1/me", "", 200, "", &me)
 	products = "/v1/businesses/" + me.Businesses[0].Id.String() + "/products"
+	members := "/v1/businesses/" + me.Businesses[0].Id.String() + "/members"
+	var team gen.MemberPage
+	request("GET", members, "", 200, "", &team)
+	if len(team.Items) != 1 || team.Items[0].Id != me.Id {
+		t.Fatal("owner missing")
+	}
+	request("DELETE", members+"/"+me.Id.String(), "", 409, "last_owner", nil)
+	request("PATCH", members+"/"+me.Id.String(), `{"role":"office"}`, 409, "last_owner", nil)
+	request("POST", strings.TrimSuffix(members, "members")+"leave", "", 409, "last_owner", nil)
 	var foreign uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO businesses(name) VALUES('Other') RETURNING id").Scan(&foreign))
 	request("GET", "/v1/businesses/"+foreign.String()+"/products", "", 404, "not_found", nil)
+	other := "/v1/businesses/" + foreign.String()
+	for _, suffix := range []string{"/members", "/invitations"} {
+		request("GET", other+suffix, "", 404, "not_found", nil)
+		request("DELETE", other+suffix+"/"+me.Id.String(), "", 404, "not_found", nil)
+		list := "/v1/businesses/" + me.Businesses[0].Id.String() + suffix
+		request("GET", list+"?limit=0", "", 400, "invalid_request", nil)
+		request("GET", list+"?limit=101", "", 400, "invalid_request", nil)
+		request("GET", list+"?cursor=bad", "", 400, "invalid_cursor", nil)
+	}
+	request("PATCH", other+"/members/"+me.Id.String(), `{"role":"office"}`, 404, "not_found", nil)
+	request("POST", other+"/leave", "", 404, "not_found", nil)
+	request("POST", other+"/invitations", `{"role":"office","email":"a@example.org"}`, 404, "not_found", nil)
 	var foreignProduct, foreignUnit uuid.UUID
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO products(business_id,name,manufacturer,category,description,tracking) VALUES($1,'Reserved','','','','unit') RETURNING id", foreign).Scan(&foreignProduct))
 	must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO units(business_id,product_id,number) VALUES($1,$2,1) RETURNING id", foreign, foreignProduct).Scan(&foreignUnit))
@@ -573,9 +603,119 @@ func TestRouter(t *testing.T) {
 	request("POST", jobs, pad(encode(maxPlan), (512<<10)+1), 400, "invalid_request", nil)
 	request("POST", maxPath+"/preview", pad(encode(maxEdit.Plan), (512<<10)+1), 400, "invalid_request", nil)
 	request("PATCH", maxPath, pad(encode(maxEdit), (512<<10)+1), 400, "invalid_request", nil)
-	cfg.Allowed[0] = "removed@example.org"
-	request("GET", "/v1/me", "", 401, "unauthorized", nil)
-	cfg.Allowed[0] = "crew@example.org"
+	small := maxPlan
+	small.Lines = []gen.PackingLine{maxPlan.Lines[0]}
+	small.Lines[0].Quantity = 2
+	small.Lines[0].Picks = small.Lines[0].Picks[:1]
+	small.Lines[0].Packed = new(true)
+	limited := create(small)
+	limitedPath := jobs + "/" + limited.Id.String()
+	for _, role := range []string{"read_only", "office", "warehouse"} {
+		_, e = cluster.Owner.Exec(t.Context(), "UPDATE business_members SET role=$1 WHERE user_id=$2", role, me.Id)
+		must(t, e)
+		request("GET", "/v1/me", "", 200, "", &me)
+		request("GET", members, "", 403, "forbidden", nil)
+		if string(me.Businesses[0].Role) != role {
+			t.Fatal("stale role")
+		}
+		request("GET", products, "", 200, "", nil)
+		request("GET", jobs, "", 200, "", nil)
+		request("GET", limitedPath, "", 200, "", nil)
+		request("GET", root+"/invitations", "", 403, "forbidden", nil)
+		request("POST", root+"/invitations", `{"role":"office","email":"a@example.org"}`, 403, "forbidden", nil)
+		request("DELETE", root+"/invitations/"+random, "", 403, "forbidden", nil)
+		request("DELETE", members+"/"+random, "", 403, "forbidden", nil)
+		request("PATCH", members+"/"+random, `{"role":"owner"}`, 403, "forbidden", nil)
+		if role != "warehouse" {
+			for endpoint, method := range writes {
+				if strings.HasSuffix(endpoint, "/sign-out") || strings.Contains(endpoint, "/jobs") || strings.HasSuffix(endpoint, "/availability") {
+					continue
+				}
+				request(method, strings.Replace(endpoint, random, me.Businesses[0].Id.String(), 1), `{}`, 403, "forbidden", nil)
+			}
+		}
+		change := gen.Submission{Plan: limited.Review.Plan}
+		change.Plan.Lines = []gen.PackingLine{limited.Review.Plan.Lines[0]}
+		change.Plan.Lines[0].Quantity++
+		request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+		change.Plan.Lines[0] = limited.Review.Plan.Lines[0]
+		change.Plan.Lines[0].Packed = new(false)
+		if role == "warehouse" {
+			request("PATCH", limitedPath, encode(change), 200, "", nil)
+		} else {
+			request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+		}
+		if role == "office" {
+			change.Plan.Lines = []gen.PackingLine{}
+			request("PATCH", limitedPath, encode(change), 403, "forbidden", nil)
+			change.Plan.Name = "Office draft"
+			change.Plan.Version = nil
+			request("POST", jobs, encode(change.Plan), 200, "", nil)
+		}
+		if role != "office" {
+			request("POST", jobs, encode(maxPlan), 403, "forbidden", nil)
+		}
+	}
+	_, e = cluster.Owner.Exec(t.Context(), "DELETE FROM business_members WHERE user_id=$1", me.Id)
+	must(t, e)
+	request("GET", products, "", 404, "not_found", nil)
+	request("GET", "/v1/me", "", 200, "", &me)
+	if len(me.Businesses) != 0 {
+		t.Fatal("stale membership")
+	}
 	request("POST", "/v1/auth/sign-out", "", 204, "", nil)
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
+}
+
+func TestMembershipCSRF(t *testing.T) {
+	base, _, _, _ := fixture(t, http.NotFoundHandler())
+	jar, e := cookiejar.New(nil)
+	must(t, e)
+	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	call := func(method, path, origin, csrf string, want int) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, path, nil)
+		must(t, err)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("X-CSRF-Token", csrf)
+		res, err := client.Do(req)
+		must(t, err)
+		must(t, res.Body.Close())
+		if res.StatusCode != want {
+			t.Fatalf("%s %s got %d want %d", method, req.URL.Path, res.StatusCode, want)
+		}
+		return res.Header.Get("Location")
+	}
+	random := uuid.NewString()
+	writes := map[string]string{}
+	prefix := "/v1/businesses/" + random
+	writes[prefix+"/members/"+random] = "PATCH"
+	writes[prefix+"/members/"+uuid.NewString()] = "DELETE"
+	writes[prefix+"/leave"] = "POST"
+	writes[prefix+"/invitations"] = "POST"
+	writes[prefix+"/invitations/"+random] = "DELETE"
+	for _, path := range []string{"/v1/invitation/accept", "/v1/account/deletion/start", "/v1/account/deletion/confirm"} {
+		writes[path] = "POST"
+	}
+
+	for path, m := range writes {
+		call(m, base+path, base, "", 401)
+	}
+	target := call("GET", base+"/v1/auth/sign-in", "", "", 302)
+	call("GET", call("GET", target, "", "", 302), "", "", 303)
+	u, err := url.Parse(base)
+	must(t, err)
+	var csrf string
+	for _, cookie := range jar.Cookies(u) {
+		if cookie.Name == "csrf" {
+			csrf = cookie.Value
+		}
+	}
+	if csrf == "" {
+		t.Fatal("missing csrf cookie")
+	}
+	for path, m := range writes {
+		call(m, base+path, base, "", 403)
+		call(m, base+path, "https://other.example.org", csrf, 403)
+	}
 }

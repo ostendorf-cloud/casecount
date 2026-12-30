@@ -15,7 +15,7 @@ Provision PostgreSQL 18 with the roles in [roles.sql](https://github.com/ostendo
 | `api.oidcClientSecretName` | `clientSecret` | Confidential OIDC client |
 | `migrate.databaseUrlSecretName` | `url` | Migration Job as `casecount_migrate` |
 
-Copy [minimal-values.yaml](https://github.com/ostendorf-cloud/casecount/blob/main/charts/casecount/ci/minimal-values.yaml) to `crew.yaml` and replace the sample settings. Use an HTTPS origin without a trailing slash for `publicUrl`. Register `<publicUrl>/v1/auth/callback` for the authorization code flow with PKCE. The issuer must provide verified email addresses. Set the allowed addresses and the initial business name.
+Copy [minimal-values.yaml](https://github.com/ostendorf-cloud/casecount/blob/main/charts/casecount/ci/minimal-values.yaml) to `crew.yaml` and replace the sample settings. Use an HTTPS origin without a trailing slash for `publicUrl`. Register `<publicUrl>/v1/auth/callback` and `<publicUrl>/v1/oidc/crew/callback` for the authorization code flow with PKCE. The issuer must provide verified email addresses. Set `migrate.ownerEmail` and the initial business name. Before upgrading from the address list, stop all old replicas. Only the migration hook needs the initial owner address.
 
 ## Routes and access
 

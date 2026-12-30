@@ -152,6 +152,7 @@ const (
 	InvalidPick         ProblemCode = "invalid_pick"
 	InvalidQuantity     ProblemCode = "invalid_quantity"
 	InvalidRequest      ProblemCode = "invalid_request"
+	LastOwner           ProblemCode = "last_owner"
 	MethodNotAllowed    ProblemCode = "method_not_allowed"
 	NotFound            ProblemCode = "not_found"
 	ReservationConflict ProblemCode = "reservation_conflict"
@@ -180,6 +181,8 @@ func (e ProblemCode) Valid() bool {
 	case InvalidQuantity:
 		return true
 	case InvalidRequest:
+		return true
+	case LastOwner:
 		return true
 	case MethodNotAllowed:
 		return true
@@ -228,6 +231,30 @@ func (e ProductEditTracking) Valid() bool {
 	case ProductEditTrackingCount:
 		return true
 	case ProductEditTrackingUnit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Role.
+const (
+	Office    Role = "office"
+	Owner     Role = "owner"
+	ReadOnly  Role = "read_only"
+	Warehouse Role = "warehouse"
+)
+
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
+	switch e {
+	case Office:
+		return true
+	case Owner:
+		return true
+	case ReadOnly:
+		return true
+	case Warehouse:
 		return true
 	default:
 		return false
@@ -326,6 +353,11 @@ type Business struct {
 
 	// Name Example: Mixer
 	Name string `json:"name"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
 }
 
 // Change Change fields for warehouse inventory.
@@ -334,7 +366,7 @@ type Change struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// CreatedBy Example: 019b72cd-bdce-7541-8069-78490982a211
-	CreatedBy openapi_types.UUID `json:"created_by"`
+	CreatedBy *openapi_types.UUID `json:"created_by"`
 
 	// Delta Example: 1
 	Delta int32 `json:"delta"`
@@ -364,6 +396,42 @@ type ChangePage struct {
 // Figures Figures for equipment planning.
 type Figures struct {
 	Items []Availability `json:"items"`
+}
+
+// Invitation Invitation fields for business membership.
+type Invitation struct {
+	// Email Example: crew@example.org
+	Email *openapi_types.Email `json:"email,omitempty"`
+
+	// ExpiresAt Example: 2027-01-01T10:00:00Z
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
+// InvitationPage InvitationPage fields for business membership.
+type InvitationPage struct {
+	Items []Invitation `json:"items"`
+
+	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
+}
+
+// Invite Invite fields for business membership.
+type Invite struct {
+	// Email Example: crew@example.org
+	Email openapi_types.Email `json:"email"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
 }
 
 // Issue Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs.
@@ -426,6 +494,12 @@ type JobSummary struct {
 // JobSummaryState Example: draft
 type JobSummaryState string
 
+// Link Link fields for business membership.
+type Link struct {
+	// Url Example: https://example.org/join
+	Url string `json:"url"`
+}
+
 // Me Me fields for warehouse inventory.
 type Me struct {
 	// Businesses Example: [{"id":"019b72cd-bdce-7541-8069-78490982a211","name":"Mixer"}]
@@ -439,6 +513,31 @@ type Me struct {
 
 	// Name Example: Mixer
 	Name string `json:"name"`
+}
+
+// Member Member fields for business membership.
+type Member struct {
+	// Email Example: crew@example.org
+	Email openapi_types.Email `json:"email"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Example: Crew
+	Name string `json:"name"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
+// MemberPage MemberPage fields for business membership.
+type MemberPage struct {
+	Items []Member `json:"items"`
+
+	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
 }
 
 // NewChange New Change fields for warehouse inventory.
@@ -632,6 +731,19 @@ type Review struct {
 	Plan Plan `json:"plan"`
 }
 
+// Role Permissions within one business.
+//
+// Example: owner
+type Role string
+
+// RoleChange RoleChange fields for business membership.
+type RoleChange struct {
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
 // SelectedUnit Selected Unit for equipment planning.
 type SelectedUnit struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -722,6 +834,15 @@ type AvailabilityParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListInvitationsParams defines parameters for ListInvitations.
+type ListInvitationsParams struct {
+	// Limit Maximum number of results per page. Defaults to 50.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
 	// Limit Maximum number of results per page.
@@ -734,6 +855,15 @@ type ListJobsParams struct {
 // PreviewJobParams defines parameters for PreviewJob.
 type PreviewJobParams struct {
 	// Cursor Continue the conflict list for one product using its next_cursor.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListMembersParams defines parameters for ListMembers.
+type ListMembersParams struct {
+	// Limit Maximum number of results per page. Defaults to 50.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Last ID of the previous page.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
@@ -779,6 +909,9 @@ type ListUnitsParams struct {
 // AvailabilityJSONRequestBody defines body for Availability for application/json ContentType.
 type AvailabilityJSONRequestBody = Period
 
+// InviteMemberJSONRequestBody defines body for InviteMember for application/json ContentType.
+type InviteMemberJSONRequestBody = Invite
+
 // CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
 type CreateJobJSONRequestBody = Plan
 
@@ -787,6 +920,9 @@ type EditJobJSONRequestBody = Submission
 
 // PreviewJobJSONRequestBody defines body for PreviewJob for application/json ContentType.
 type PreviewJobJSONRequestBody = Plan
+
+// ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
+type ChangeRoleJSONRequestBody = RoleChange
 
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = NewProduct
@@ -808,6 +944,15 @@ type ServerInterface interface {
 	// Availability Check free equipment across inclusive days
 	// (POST /v1/businesses/{business_id}/availability)
 	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params AvailabilityParams)
+	// ListInvitations List open invitations without proofs
+	// (GET /v1/businesses/{business_id}/invitations)
+	ListInvitations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListInvitationsParams)
+	// InviteMember Create a single-use invitation valid for seven days
+	// (POST /v1/businesses/{business_id}/invitations)
+	InviteMember(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// RevokeInvitation Revoke an invitation
+	// (DELETE /v1/businesses/{business_id}/invitations/{invitation_id})
+	RevokeInvitation(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, invitationId openapi_types.UUID)
 	// ListJobs List jobs
 	// (GET /v1/businesses/{business_id}/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListJobsParams)
@@ -823,6 +968,18 @@ type ServerInterface interface {
 	// PreviewJob Preview a packing list without saving
 	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
 	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
+	// LeaveBusiness Leave the business
+	// (POST /v1/businesses/{business_id}/leave)
+	LeaveBusiness(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// ListMembers List members as an owner
+	// (GET /v1/businesses/{business_id}/members)
+	ListMembers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListMembersParams)
+	// RemoveMember Remove a member
+	// (DELETE /v1/businesses/{business_id}/members/{user_id})
+	RemoveMember(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, userId openapi_types.UUID)
+	// ChangeRole Set the role of a member
+	// (PATCH /v1/businesses/{business_id}/members/{user_id})
+	ChangeRole(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, userId openapi_types.UUID)
 	// ListProducts Search equipment
 	// (GET /v1/businesses/{business_id}/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListProductsParams)
@@ -903,6 +1060,122 @@ func (siw *ServerInterfaceWrapper) Availability(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Availability(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInvitations operation middleware
+func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInvitationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInvitations(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InviteMember operation middleware
+func (siw *ServerInterfaceWrapper) InviteMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InviteMember(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeInvitation operation middleware
+func (siw *ServerInterfaceWrapper) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "invitation_id" -------------
+	var invitationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitation_id", r.PathValue("invitation_id"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeInvitation(w, r, businessId, invitationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1105,6 +1378,157 @@ func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PreviewJob(w, r, businessId, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LeaveBusiness operation middleware
+func (siw *ServerInterfaceWrapper) LeaveBusiness(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LeaveBusiness(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMembers operation middleware
+func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMembersParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMembers(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveMember(w, r, businessId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeRole operation middleware
+func (siw *ServerInterfaceWrapper) ChangeRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeRole(w, r, businessId, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1741,6 +2165,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations/{invitation_id}", wrapper.RevokeInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations", wrapper.ListInvitations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations", wrapper.InviteMember)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/leave", wrapper.LeaveBusiness)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.RemoveMember)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.ChangeRole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/members", wrapper.ListMembers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/me", wrapper.CurrentUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/products", wrapper.ListProducts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/products", wrapper.CreateProduct)

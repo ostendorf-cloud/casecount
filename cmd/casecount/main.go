@@ -75,7 +75,7 @@ func run(ctx context.Context, cmd string) error {
 			return e
 		}
 		defer p.Close()
-		return db.Migrate(ctx, p, c.Business, false)
+		return db.Migrate(ctx, p, c.Business, c.OwnerEmail, false)
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.Level})))
 	app, e := pgxpool.New(ctx, string(c.Database))
@@ -100,6 +100,24 @@ func run(ctx context.Context, cmd string) error {
 	if e != nil {
 		return e
 	}
+	worker, stop := context.WithCancel(ctx)
+	finished := make(chan struct{})
+	defer func() { stop(); <-finished }()
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := service.Cleanup(worker); err != nil && worker.Err() == nil {
+				slog.ErrorContext(worker, "pending account cleanup failed")
+			}
+			select {
+			case <-worker.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	metrics := http.NewServeMux()
 	metrics.Handle("GET /metrics", promhttp.Handler())
 	api := httpserver.New(c, app, a, service)

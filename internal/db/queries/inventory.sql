@@ -1,12 +1,21 @@
 -- SPDX-License-Identifier: Elastic-2.0
--- name: Admit :exec
-SELECT admit(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_name)::text);
+-- name: Pending :one
+SELECT pending(sqlc.arg(address)::text)::boolean;
+
+-- name: SignIn :exec
+SELECT sign_in(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_name)::text);
 
 -- name: Businesses :many
-SELECT id,name FROM businesses ORDER BY id LIMIT 100;
+SELECT b.id,b.name,m.role FROM businesses b JOIN business_members m ON m.business_id=b.id ORDER BY b.id LIMIT 100;
 
 -- name: Business :one
-SELECT id FROM businesses WHERE id=$1;
+SELECT role FROM business_members WHERE business_id=$1 AND public.active_user();
+
+-- name: TryLockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE NOWAIT;
+
+-- name: LockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE;
 
 -- name: Products :many
 SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,
@@ -70,10 +79,31 @@ UPDATE units SET serial_number=coalesce(sqlc.narg(serial_number),serial_number),
 state=coalesce(sqlc.narg(state),state),updated_at=now() WHERE business_id=$1 AND id=$2 RETURNING product_id;
 
 -- name: Change :exec
-INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6);
+INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,sqlc.arg(created_by)::uuid);
 
 -- name: Changes :many
 SELECT id,delta,reason,note,created_by,created_at FROM stock_changes WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
 
 -- name: UserName :one
 SELECT name FROM users WHERE id=$1;
+
+-- name: Members :many
+SELECT members(sqlc.arg(business)::uuid,sqlc.arg(after_id)::uuid)::jsonb;
+
+-- name: MembershipChange :one
+SELECT change_membership(sqlc.arg(business)::uuid,sqlc.arg(person)::uuid,sqlc.arg(new_role)::text)::text;
+
+-- name: Recipient :one
+SELECT recipient(sqlc.arg(business)::uuid,sqlc.arg(address)::text)::uuid;
+
+-- name: InvitationEmails :one
+SELECT invitation_emails(sqlc.arg(business)::uuid,sqlc.arg(ids)::uuid[])::jsonb;
+
+-- name: GrantInvitation :exec
+SELECT grant_invitation(sqlc.arg(invitation)::uuid,sqlc.arg(person)::uuid,sqlc.arg(business)::uuid,sqlc.arg(member_role)::text,sqlc.arg(binding)::uuid);
+
+-- name: CanDelete :one
+SELECT can_delete(sqlc.arg(person)::uuid)::boolean;
+
+-- name: CleanupAccount :exec
+SELECT cleanup_account(sqlc.arg(person)::uuid);

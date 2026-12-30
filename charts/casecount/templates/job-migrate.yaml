@@ -60,6 +60,8 @@ spec:
           key: {{ $root.Values.migrate.databaseUrlSecretKey | quote }}
     - name: CASECOUNT_BUSINESS_NAME
       value: {{ $root.Values.migrate.businessName | replace "$" "$$" | quote }}
+    - name: CASECOUNT_OWNER_EMAIL
+      value: {{ $root.Values.migrate.ownerEmail | replace "$" "$$" | quote }}
   {{- with $root.Values.migrate.resources }}
   resources:
     {{- toYaml . | nindent 4 }}

@@ -51,15 +51,24 @@ export function usePlanning() {
     staleTime: 0,
     gcTime: 0,
     query: async () => {
-      const business_id = unwrap(await $api.GET('/v1/me')).businesses[0]!.id
+      const member = unwrap(await $api.GET('/v1/me')).businesses[0]
+      if (!member) {
+        location.replace(
+          '/' + (localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US') + '/account',
+        )
+        throw new Error('forbidden')
+      }
+      const { id: business_id, role } = member
       const path = { business_id, job_id }
       if (job_id)
         return {
           path,
+          role,
           job: unwrap(await $api.GET('/v1/businesses/{business_id}/jobs/{job_id}', { params: { path } })),
         }
       return {
         path,
+        role,
         page: unwrap(
           await $api.GET('/v1/businesses/{business_id}/jobs', {
             params: { path, query: { cursor: cursor.value } },

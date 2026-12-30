@@ -2,7 +2,14 @@
 <script setup lang="ts">
 import type { Models } from '@casecount/api-client'
 import { useQuery } from '@pinia/colada'
-const props = defineProps<{ initial: Models['Review']; business: string; job: string }>()
+const props = defineProps<{
+  role: Models['Role']
+  initial: Models['Review']
+  business: string
+  job: string
+}>()
+const planning = computed(() => canPlan(props.role))
+const packing = computed(() => canPack(props.role))
 const { t } = useI18n()
 usePageHeading()
 const { $api } = useNuxtApp()
@@ -156,7 +163,7 @@ function toggle(line: Models['PackingLine'], id: string) {
       }}</UiButton>
     </header>
     <p class="paper">{{ plan.first_day }} – {{ plan.last_day }} · {{ plan.place }} {{ plan.note }}</p>
-    <fieldset class="panel no-print" :disabled="busy">
+    <fieldset class="panel no-print" :disabled="busy || !planning">
       <label>{{ t('name') }}<input v-model="plan.name" maxlength="120" required /></label>
       <JobDays v-model:first="plan.first_day" v-model:last="plan.last_day" />
       <label>{{ t('place') }}<input v-model="plan.place" maxlength="120" /></label>
@@ -171,11 +178,16 @@ function toggle(line: Models['PackingLine'], id: string) {
         }}</strong>
         <span class="paper">{{ line.packed ? '☑' : '☐' }} × {{ line.quantity }}</span>
         <label class="row no-print"
-          ><UiCheckbox v-model="line.packed" :disabled="busy" />{{ t('packed') }}</label
+          ><UiCheckbox v-model="line.packed" :disabled="busy || !packing" />{{ t('packed') }}</label
         >
-        <UiButton class="no-print" variant="outline" :disabled="busy" @click="plan.lines.splice(index, 1)">{{
-          t('remove')
-        }}</UiButton>
+        <UiButton
+          v-if="planning"
+          class="no-print"
+          variant="outline"
+          :disabled="busy || (!packing && (line.packed || line.picks.length > 0))"
+          @click="plan.lines.splice(index, 1)"
+          >{{ t('remove') }}</UiButton
+        >
       </header>
       <div class="row no-print">
         <label
@@ -184,7 +196,7 @@ function toggle(line: Models['PackingLine'], id: string) {
             v-model.number="line.quantity"
             type="number"
             :min="Math.max(1, line.picks.length)"
-            :disabled="busy"
+            :disabled="busy || !planning || (!packing && line.packed)"
         /></label>
         <span v-if="pending">{{ t('loading') }}</span>
         <strong v-else-if="currentFigures">{{ t('free') }} {{ figure(line.product_id)?.free }}</strong>
@@ -194,7 +206,7 @@ function toggle(line: Models['PackingLine'], id: string) {
           >{{ t('number') }} {{ unit.number }} · {{ t(unit.state) }}
         </span>
         <UnitChoices
-          v-if="a.tracking === 'unit'"
+          v-if="packing && a.tracking === 'unit'"
           class="no-print"
           :business="business"
           :line="line"
@@ -215,25 +227,29 @@ function toggle(line: Models['PackingLine'], id: string) {
         >
         <UiButton variant="outline" @click="issue = undefined">{{ t('backEdit') }}</UiButton>
       </div>
-      <div v-else class="row">
+      <div v-else-if="planning || packing" class="row">
         <UiButton :disabled="busy || !valid" @click="save(plan.state)">{{ t('save') }}</UiButton>
-        <UiButton v-if="plan.state === 'draft'" :disabled="busy || !valid" @click="save('confirmed')">{{
-          t('confirm')
-        }}</UiButton>
-        <UiButton
-          v-if="plan.state !== 'canceled'"
-          variant="outline"
-          :disabled="busy || !valid"
-          @click="save('canceled')"
-          >{{ t('cancelJob') }}</UiButton
+        <template v-if="planning"
+          ><UiButton v-if="plan.state === 'draft'" :disabled="busy || !valid" @click="save('confirmed')">{{
+            t('confirm')
+          }}</UiButton>
+          <UiButton
+            v-if="plan.state !== 'canceled'"
+            variant="outline"
+            :disabled="busy || !valid"
+            @click="save('canceled')"
+            >{{ t('cancelJob') }}</UiButton
+          >
+          <UiButton v-else :disabled="busy || !valid" @click="save('draft')">{{
+            t('reopen')
+          }}</UiButton></template
         >
-        <UiButton v-else :disabled="busy || !valid" @click="save('draft')">{{ t('reopen') }}</UiButton>
       </div>
       <p v-if="message" :role="message === 'saved' ? 'status' : 'alert'">{{ t(message) }}</p>
       <UiButton v-if="message === 'conflictsChanged'" @click="previewRequest++">{{
         t('reviewAgain')
       }}</UiButton>
-      <details>
+      <details v-if="planning">
         <summary>{{ t('addLine') }}</summary>
         <label>{{ t('search') }}<input v-model="search" type="search" maxlength="120" /></label>
         <div v-if="error" role="alert">
