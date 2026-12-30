@@ -437,6 +437,14 @@ paths:
       tags:
         - Inventory
       responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Figures'
+              example:
+                items: []
         "204":
           description: Allocate consecutive unit numbers
         default:
@@ -483,6 +491,14 @@ paths:
       tags:
         - Inventory
       responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Figures'
+              example:
+                items: []
         "204":
           description: Edit a unit
         default:
@@ -593,6 +609,14 @@ paths:
       tags:
         - Inventory
       responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Figures'
+              example:
+                items: []
         "204":
           description: Record a nonzero stock change
         default:
@@ -710,6 +734,343 @@ paths:
           description: State bound to the browser attempt.
           schema:
             type: string
+  /v1/businesses/{business_id}/jobs:
+    get:
+      operationId: listJobs
+      summary: List jobs
+      description: List jobs for the current business. Only confirmed jobs reserve quantities.
+      tags:
+      - Inventory
+      parameters:
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+        description: Maximum number of results per page.
+        example: 1
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          maxLength: 36
+        description: Last ID of the previous page.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobPage'
+              example:
+                items: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      operationId: createJob
+      summary: Create a draft job
+      description: Create a draft job for the current business. Only confirmed jobs
+        reserve quantities.
+      tags:
+      - Inventory
+      parameters:
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                review:
+                  plan:
+                    name: Concert
+                    first_day: '2027-01-01'
+                    last_day: '2027-01-01'
+                    lines: []
+                    state: draft
+                  availability: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - session: []
+        csrf: []
+      requestBody:
+        required: true
+        description: Create a draft job.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Plan'
+  /v1/businesses/{business_id}/jobs/{job_id}:
+    get:
+      operationId: getJob
+      summary: Read a packing list
+      description: Read a packing list for the current business. Only confirmed jobs
+        reserve quantities.
+      tags:
+      - Inventory
+      parameters:
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the job.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                review:
+                  plan:
+                    name: Concert
+                    first_day: '2027-01-01'
+                    last_day: '2027-01-01'
+                    lines: []
+                    state: draft
+                  availability: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      operationId: editJob
+      summary: Replace a plan and change its state
+      description: Replace a plan and change its state for the current business. Send
+        the saved version. Confirm a draft, cancel a job or reopen to draft.
+        After reviewing all conflicts, retry with the same plan and the returned
+        digest in acknowledge_digest. For each product with a next_cursor, use
+        previewJob with the same plan and that cursor to review the next page.
+        If a continuation returns a different digest, restart the review before retrying.
+      tags:
+      - Inventory
+      parameters:
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the job.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+              example:
+                id: 019b72cd-bdce-7541-8069-78490982a211
+                review:
+                  plan:
+                    name: Concert
+                    first_day: '2027-01-01'
+                    last_day: '2027-01-01'
+                    lines: []
+                    state: draft
+                  availability: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - session: []
+        csrf: []
+      requestBody:
+        required: true
+        description: Replace a plan and change its state.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Submission'
+  /v1/businesses/{business_id}/jobs/{job_id}/preview:
+    post:
+      operationId: previewJob
+      summary: Preview a packing list without saving
+      description: Preview a packing list without saving for the current business. Only
+        confirmed jobs reserve quantities. For each product with a next_cursor
+        in a conflict response, send that value as cursor and the unchanged
+        review.plan as the request body. Repeat with each new next_cursor for
+        that product until none remains. Compare each page's digest with the
+        original review.digest. If it changes, discard all pages and restart
+        the review by submitting the plan to editJob without acknowledgment.
+      tags:
+      - Inventory
+      parameters:
+      - in: query
+        name: cursor
+        description: Continue the conflict list for one product using its next_cursor.
+        schema:
+          type: string
+          maxLength: 128
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the job.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+              example:
+                plan:
+                  name: Concert
+                  first_day: '2027-01-01'
+                  last_day: '2027-01-01'
+                  lines: []
+                  state: draft
+                availability: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - session: []
+        csrf: []
+      requestBody:
+        required: true
+        description: Preview a packing list without saving.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Plan'
+  /v1/businesses/{business_id}/availability:
+    post:
+      operationId: availability
+      summary: Check free equipment across inclusive days
+      description: Check free equipment across inclusive days for the current business.
+        Only confirmed jobs reserve quantities.
+      tags:
+      - Inventory
+      parameters:
+      - in: query
+        name: cursor
+        description: Continue the conflict list for one product using its next_cursor.
+        schema:
+          type: string
+          maxLength: 128
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
+      - in: path
+        name: business_id
+        required: true
+        schema:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        description: Identifier of the business.
+        example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        '200':
+          description: Planning result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Figures'
+              example:
+                items: []
+        default:
+          description: Request refused
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      security:
+      - session: []
+        csrf: []
+      requestBody:
+        required: true
+        description: Check free equipment across inclusive days.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Period'
 components:
   securitySchemes:
     session:
@@ -889,6 +1250,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
         quantity:
           type: integer
           format: int32
@@ -902,6 +1268,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
         serial_number:
           type: string
           maxLength: 120
@@ -958,6 +1329,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
         delta:
           type: integer
           format: int32
@@ -1020,10 +1396,330 @@ components:
         - created_by
         - created_at
       description: Change fields for warehouse inventory.
+    JobSummary:
+      type: object
+      description: Job Summary for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - state
+      - first_day
+      - last_day
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        state:
+          type: string
+          enum:
+          - draft
+          - confirmed
+          - canceled
+          example: draft
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+    JobPage:
+      type: object
+      description: Job Page for equipment planning.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+        next_cursor:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+    PackingLine:
+      type: object
+      description: Packing Line for equipment planning.
+      additionalProperties: false
+      required:
+      - product_id
+      - quantity
+      - packed
+      - picks
+      properties:
+        product_id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        quantity:
+          type: integer
+          format: int32
+          example: 1
+          minimum: 1
+        packed:
+          x-go-type: "*bool"
+          type: boolean
+          example: false
+        picks:
+          type: array
+          items:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          maxItems: 100
+          uniqueItems: true
+    Plan:
+      type: object
+      description: Plan for equipment planning.
+      additionalProperties: false
+      required:
+      - name
+      - first_day
+      - last_day
+      - state
+      - lines
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        place:
+          type: string
+          maxLength: 120
+          example: Concert
+        note:
+          type: string
+          maxLength: 2000
+          example: Concert
+        state:
+          type: string
+          enum:
+          - draft
+          - confirmed
+          - canceled
+          example: draft
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PackingLine'
+          maxItems: 100
+        version:
+          type: string
+          example: '2027-01-01T00:00:00Z'
+    Issue:
+      type: object
+      description: >
+        Jobs appear once per kind and unit at their first affected interval.
+        Their dates identify all later intervals they overlap. A page may
+        continue the last interval with additional jobs.
+      additionalProperties: false
+      required:
+      - kind
+      - first_day
+      - last_day
+      - missing
+      - number
+      - jobs
+      properties:
+        kind:
+          type: string
+          enum:
+          - shortage
+          - duplicate
+          - defective
+          - retired
+          example: shortage
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        missing:
+          type: integer
+          format: int64
+          example: 1
+        number:
+          type: integer
+          format: int32
+          example: 1
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    SelectedUnit:
+      type: object
+      description: Selected Unit for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - number
+      - state
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        number:
+          type: integer
+          format: int32
+          example: 1
+        state:
+          type: string
+          example: ready
+    Availability:
+      type: object
+      description: Availability for equipment planning.
+      additionalProperties: false
+      required:
+      - product_id
+      - name
+      - tracking
+      - free
+      - requested
+      - issues
+      - selected
+      properties:
+        next_cursor:
+          type: string
+          description: Continue after 100 conflict entries using preview or availability with the same input.
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
+        product_id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        tracking:
+          type: string
+          example: unit
+        free:
+          type: integer
+          format: int64
+          example: 3
+        requested:
+          type: integer
+          format: int32
+          example: 1
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+        selected:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelectedUnit'
+    Review:
+      type: object
+      description: Review for equipment planning.
+      additionalProperties: false
+      required:
+      - plan
+      - availability
+      properties:
+        digest:
+          type: string
+          description: Identifies the complete plan and availability in a conflict response.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        plan:
+          $ref: '#/components/schemas/Plan'
+        availability:
+          type: array
+          items:
+            $ref: '#/components/schemas/Availability'
+    Job:
+      type: object
+      description: Job for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - review
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        review:
+          $ref: '#/components/schemas/Review'
+    Submission:
+      type: object
+      description: Submission for equipment planning.
+      additionalProperties: false
+      required:
+      - plan
+      properties:
+        acknowledge_digest:
+          type: string
+          description: Digest returned with the reservation conflict warning. Send it
+            with the same plan after reviewing all conflict pages.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        plan:
+          $ref: '#/components/schemas/Plan'
+    Period:
+      type: object
+      description: Period for equipment planning.
+      additionalProperties: false
+      required:
+      - first_day
+      - last_day
+      - products
+      properties:
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        products:
+          type: array
+          items:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+    Figures:
+      type: object
+      description: Figures for equipment planning.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Availability'
     Problem:
       type: object
       additionalProperties: false
       properties:
+        review:
+          $ref: "#/components/schemas/Review"
         provider:
           type: string
           description: Sign-in provider display name on an unauthenticated session request.
@@ -1043,6 +1739,9 @@ components:
             - method_not_allowed
             - internal_error
             - conflict
+            - reservation_conflict
+            - stale_job
+            - invalid_pick
           example: invalid_request
         detail:
           type: string

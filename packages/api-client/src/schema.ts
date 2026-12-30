@@ -240,6 +240,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List jobs
+         * @description List jobs for the current business. Only confirmed jobs reserve quantities.
+         */
+        get: operations["listJobs"];
+        put?: never;
+        /**
+         * Create a draft job
+         * @description Create a draft job for the current business. Only confirmed jobs reserve quantities.
+         */
+        post: operations["createJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a packing list
+         * @description Read a packing list for the current business. Only confirmed jobs reserve quantities.
+         */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Replace a plan and change its state
+         * @description Replace a plan and change its state for the current business. Send the saved version. Confirm a draft, cancel a job or reopen to draft. After reviewing all conflicts, retry with the same plan and the returned digest in acknowledge_digest. For each product with a next_cursor, use previewJob with the same plan and that cursor to review the next page. If a continuation returns a different digest, restart the review before retrying.
+         */
+        patch: operations["editJob"];
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/jobs/{job_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a packing list without saving
+         * @description Preview a packing list without saving for the current business. Only confirmed jobs reserve quantities. For each product with a next_cursor in a conflict response, send that value as cursor and the unchanged review.plan as the request body. Repeat with each new next_cursor for that product until none remains. Compare each page's digest with the original review.digest. If it changes, discard all pages and restart the review by submitting the plan to editJob without acknowledgment.
+         */
+        post: operations["previewJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check free equipment across inclusive days
+         * @description Check free equipment across inclusive days for the current business. Only confirmed jobs reserve quantities.
+         */
+        post: operations["availability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -346,6 +434,11 @@ export interface components {
         /** @description Unit Batch fields for warehouse inventory. */
         UnitBatch: {
             /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
+            /**
              * Format: int32
              * @example 1
              */
@@ -353,6 +446,11 @@ export interface components {
         };
         /** @description Unit Edit fields for warehouse inventory. */
         UnitEdit: {
+            /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
             /** @example A123 */
             serial_number?: string;
             /**
@@ -387,6 +485,11 @@ export interface components {
         };
         /** @description New Change fields for warehouse inventory. */
         NewChange: {
+            /**
+             * @description First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+             * @example 2026-01-15
+             */
+            impact_from?: string;
             /**
              * Format: int32
              * @example 1
@@ -430,8 +533,181 @@ export interface components {
              */
             created_at: string;
         };
+        /** @description Job Summary for equipment planning. */
+        JobSummary: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /** @example Concert */
+            name: string;
+            /**
+             * @example draft
+             * @enum {string}
+             */
+            state: "draft" | "confirmed" | "canceled";
+            /** @example 2027-01-01 */
+            first_day: string;
+            /** @example 2027-01-01 */
+            last_day: string;
+        };
+        /** @description Job Page for equipment planning. */
+        JobPage: {
+            items: components["schemas"]["JobSummary"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        /** @description Packing Line for equipment planning. */
+        PackingLine: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            quantity: number;
+            /** @example false */
+            packed: boolean;
+            picks: string[];
+        };
+        /** @description Plan for equipment planning. */
+        Plan: {
+            /** @example Concert */
+            name: string;
+            /** @example 2027-01-01 */
+            first_day: string;
+            /** @example 2027-01-01 */
+            last_day: string;
+            /** @example Concert */
+            place?: string;
+            /** @example Concert */
+            note?: string;
+            /**
+             * @example draft
+             * @enum {string}
+             */
+            state: "draft" | "confirmed" | "canceled";
+            lines: components["schemas"]["PackingLine"][];
+            /** @example 2027-01-01T00:00:00Z */
+            version?: string;
+        };
+        /** @description Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs. */
+        Issue: {
+            /**
+             * @example shortage
+             * @enum {string}
+             */
+            kind: "shortage" | "duplicate" | "defective" | "retired";
+            /** @example 2027-01-01 */
+            first_day: string;
+            /** @example 2027-01-01 */
+            last_day: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            missing: number;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            number: number;
+            jobs: components["schemas"]["JobSummary"][];
+        };
+        /** @description Selected Unit for equipment planning. */
+        SelectedUnit: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            number: number;
+            /** @example ready */
+            state: string;
+        };
+        /** @description Availability for equipment planning. */
+        Availability: {
+            /**
+             * @description Continue after 100 conflict entries using preview or availability with the same input.
+             * @example 019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            product_id: string;
+            /** @example Concert */
+            name: string;
+            /** @example unit */
+            tracking: string;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            free: number;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            requested: number;
+            issues: components["schemas"]["Issue"][];
+            selected: components["schemas"]["SelectedUnit"][];
+        };
+        /** @description Review for equipment planning. */
+        Review: {
+            /**
+             * @description Identifies the complete plan and availability in a conflict response.
+             * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             */
+            digest?: string;
+            plan: components["schemas"]["Plan"];
+            availability: components["schemas"]["Availability"][];
+        };
+        /** @description Job for equipment planning. */
+        Job: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            review: components["schemas"]["Review"];
+        };
+        /** @description Submission for equipment planning. */
+        Submission: {
+            /**
+             * @description Digest returned with the reservation conflict warning. Send it with the same plan after reviewing all conflict pages.
+             * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             */
+            acknowledge_digest?: string;
+            plan: components["schemas"]["Plan"];
+        };
+        /** @description Period for equipment planning. */
+        Period: {
+            /** @example 2027-01-01 */
+            first_day: string;
+            /** @example 2027-01-01 */
+            last_day: string;
+            products: string[];
+        };
+        /** @description Figures for equipment planning. */
+        Figures: {
+            items: components["schemas"]["Availability"][];
+        };
         /** @description Problem fields for warehouse inventory. */
         Problem: {
+            review?: components["schemas"]["Review"];
             /**
              * @description Sign-in provider display name on an unauthenticated session request.
              * @example Keycloak
@@ -441,7 +717,7 @@ export interface components {
              * @example invalid_request
              * @enum {string}
              */
-            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict";
+            code: "invalid_request" | "invalid_quantity" | "invalid_cursor" | "archived" | "wrong_tracking" | "insufficient_stock" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "internal_error" | "conflict" | "reservation_conflict" | "stale_job" | "invalid_pick";
             /** @example Invalid request */
             detail: string;
             /**
@@ -966,6 +1242,20 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Figures"];
+                };
+            };
             /** @description Allocate consecutive unit numbers */
             204: {
                 headers: {
@@ -1009,6 +1299,20 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Figures"];
+                };
+            };
             /** @description Edit a unit */
             204: {
                 headers: {
@@ -1118,6 +1422,20 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Figures"];
+                };
+            };
             /** @description Record a nonzero stock change */
             204: {
                 headers: {
@@ -1216,6 +1534,344 @@ export interface operations {
                 content?: never;
             };
             /** @description Sign-in refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum number of results per page.
+                 * @example 1
+                 */
+                limit?: number;
+                /**
+                 * @description Last ID of the previous page.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Create a draft job. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Plan"];
+            };
+        };
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "review": {
+                     *         "plan": {
+                     *           "name": "Concert",
+                     *           "first_day": "2027-01-01",
+                     *           "last_day": "2027-01-01",
+                     *           "lines": [],
+                     *           "state": "draft"
+                     *         },
+                     *         "availability": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the job.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "review": {
+                     *         "plan": {
+                     *           "name": "Concert",
+                     *           "first_day": "2027-01-01",
+                     *           "last_day": "2027-01-01",
+                     *           "lines": [],
+                     *           "state": "draft"
+                     *         },
+                     *         "availability": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    editJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the job.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Replace a plan and change its state. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Submission"];
+            };
+        };
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "019b72cd-bdce-7541-8069-78490982a211",
+                     *       "review": {
+                     *         "plan": {
+                     *           "name": "Concert",
+                     *           "first_day": "2027-01-01",
+                     *           "last_day": "2027-01-01",
+                     *           "lines": [],
+                     *           "state": "draft"
+                     *         },
+                     *         "availability": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Request refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewJob: {
+        parameters: {
+            query?: {
+                /** @description Continue the conflict list for one product using its next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the job.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Preview a packing list without saving. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Plan"];
+            };
+        };
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "plan": {
+                     *         "name": "Concert",
+                     *         "first_day": "2027-01-01",
+                     *         "last_day": "2027-01-01",
+                     *         "lines": [],
+                     *         "state": "draft"
+                     *       },
+                     *       "availability": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Request refused */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    availability: {
+        parameters: {
+            query?: {
+                /** @description Continue the conflict list for one product using its next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Check free equipment across inclusive days. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Period"];
+            };
+        };
+        responses: {
+            /** @description Planning result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Figures"];
+                };
+            };
+            /** @description Request refused */
             default: {
                 headers: {
                     [name: string]: unknown;

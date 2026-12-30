@@ -5,7 +5,25 @@ const { t, locale } = useI18n()
 usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
-const { data, error, refetch, product, archive, add, change, edit, busy, message } = useWarehouse()
+const {
+  firstDay,
+  lastDay,
+  figure,
+  moreIssues,
+  calculating,
+  unavailable,
+  impacts,
+  data,
+  error,
+  refetch,
+  product,
+  archive,
+  add,
+  change,
+  edit,
+  busy,
+  message,
+} = useWarehouse()
 const item = computed(() => data.value?.product)
 const editing = ref(false)
 const quantity = ref(1)
@@ -57,7 +75,24 @@ async function record() {
       <p>{{ [item.manufacturer, item.category, t(item.tracking)].filter(Boolean).join(' · ') }}</p>
       <p v-if="item.description">{{ item.description }}</p>
       <ProductForm v-if="editing" :busy="busy" :item="item" @save="update" @cancel="editing = false" />
-      <div class="row"><StockTotals :item="item" /></div>
+      <JobDays v-model:first="firstDay" v-model:last="lastDay" />
+      <p v-if="unavailable" role="alert">{{ t('error') }}</p>
+      <section v-if="impacts.length">
+        <h2>{{ t('impact') }}</h2>
+        <JobIssues v-for="a in impacts" :key="a.product_id" :item="a" :load="moreIssues" />
+      </section>
+      <div class="row">
+        <StockTotals :item="item" />
+        <div class="total">
+          <small>{{ t('free') }}</small>{{ calculating ? '…' : (figure(item.id)?.free ?? '–') }}
+        </div>
+        <JobIssues
+          v-if="figure(item.id)"
+          style="grid-column: 1/-1"
+          :item="figure(item.id)!"
+          :load="moreIssues"
+        />
+      </div>
       <p v-if="message" role="status">{{ t(message) }}</p>
       <strong v-if="item.archived_at">{{ t('archived') }}</strong>
       <section v-if="item.tracking === 'unit'">

@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Elastic-2.0
+-- name: Jobs :many
+SELECT id,name,state,first_day::text,last_day::text FROM jobs
+WHERE business_id=$1 AND id>$2 ORDER BY id LIMIT $3;
+
+-- name: LockJob :one
+SELECT id,name,state,first_day::text,last_day::text,place,note,updated_at FROM jobs
+WHERE business_id=$1 AND id=$2 FOR UPDATE;
+
+-- name: NewJob :one
+INSERT INTO jobs(business_id,name,first_day,last_day,place,note,state)
+VALUES($1,$2,sqlc.arg(first_day)::text::date,sqlc.arg(last_day)::text::date,$3,$4,$5)
+RETURNING id,updated_at;
+
+-- name: SaveJob :one
+UPDATE jobs SET name=$3,place=$4,note=$5,state=$6,first_day=sqlc.arg(first_day)::text::date,
+ last_day=sqlc.arg(last_day)::text::date,updated_at=clock_timestamp()
+WHERE business_id=$1 AND id=$2 RETURNING updated_at;
+
+-- name: Lines :many
+SELECT l.product_id,l.quantity,l.packed,
+ ARRAY(SELECT unit_id FROM packing_picks WHERE business_id=l.business_id AND line_id=l.id ORDER BY unit_id)::uuid[] AS picks
+FROM packing_lines l WHERE l.business_id=$1 AND l.job_id=$2 ORDER BY l.id LIMIT 101;
+
+-- name: ClearLines :exec
+DELETE FROM packing_lines WHERE business_id=$1 AND job_id=$2;
+
+-- name: WriteLines :exec
+WITH input AS (
+ SELECT (v->>'product_id')::uuid AS product_id,(v->>'quantity')::integer AS quantity,
+ (v->>'packed')::boolean AS packed,v->'picks' AS picks FROM jsonb_array_elements(sqlc.arg(lines)::jsonb) AS v
+), added AS (
+ INSERT INTO packing_lines(business_id,job_id,product_id,quantity,packed)
+ SELECT $1,$2,product_id,quantity,packed FROM input RETURNING id,product_id
+)
+INSERT INTO packing_picks(business_id,line_id,product_id,unit_id)
+SELECT $1,a.id,a.product_id,jsonb_array_elements_text(i.picks)::uuid FROM added a JOIN input i USING(product_id);
+
+-- name: LockTypes :many
+SELECT id FROM products WHERE business_id=$1 AND id=ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id LIMIT 200 FOR UPDATE;
+
+-- name: PickDetails :many
+SELECT id,product_id,number,state FROM units WHERE business_id=$1 AND id=ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id LIMIT 10000;
+
+-- name: Reservations :many
+SELECT j.id,j.name,j.first_day::text,j.last_day::text,l.product_id,l.quantity,
+ ARRAY(SELECT u.number FROM packing_picks k JOIN units u ON u.business_id=k.business_id AND u.id=k.unit_id
+ WHERE k.business_id=l.business_id AND k.line_id=l.id ORDER BY u.id)::integer[] AS numbers,
+ ARRAY(SELECT u.state FROM packing_picks k JOIN units u ON u.business_id=k.business_id AND u.id=k.unit_id
+ WHERE k.business_id=l.business_id AND k.line_id=l.id ORDER BY u.id)::text[] AS conditions
+FROM jobs j JOIN packing_lines l ON l.business_id=j.business_id AND l.job_id=j.id
+WHERE j.business_id=$1 AND j.id<>$2 AND j.state='confirmed'
+AND j.first_day<=sqlc.arg(last_day)::text::date AND j.last_day>=sqlc.arg(first_day)::text::date
+AND l.product_id=ANY(sqlc.arg(ids)::uuid[])
+AND (j.id,l.product_id)>(sqlc.arg(after_id)::uuid,sqlc.arg(after_product)::uuid)
+ORDER BY j.id,l.product_id LIMIT 500;
+
+-- name: ConflictPage :many
+WITH limits AS (
+ SELECT (v->>'id')::uuid AS pid,(v->>'capacity')::bigint AS capacity
+ FROM jsonb_array_elements(sqlc.arg(capacities)::jsonb) v
+), bookings AS (
+ SELECT l.product_id AS pid,l.id AS lid,j.id AS jid,l.quantity,
+ greatest(j.first_day,sqlc.arg(first_day)::text::date) AS lo,
+ least(j.last_day,sqlc.arg(last_day)::text::date) AS hi
+ FROM jobs j JOIN packing_lines l ON l.business_id=j.business_id AND l.job_id=j.id
+ JOIN limits x ON x.pid=l.product_id
+ WHERE j.business_id=sqlc.arg(business_id) AND j.id<>sqlc.arg(excluded)::uuid AND j.state='confirmed'
+ AND j.first_day<=sqlc.arg(last_day)::text::date AND j.last_day>=sqlc.arg(first_day)::text::date
+), tracks AS (
+ SELECT b.pid,b.jid,b.lo,b.hi,b.quantity,0 AS num,'shortage'::text AS kind FROM bookings b
+ UNION ALL
+ SELECT x.pid,NULL::uuid,sqlc.arg(first_day)::text::date,sqlc.arg(last_day)::text::date,0,0,'shortage' FROM limits x
+ UNION ALL
+ SELECT b.pid,b.jid,b.lo,b.hi,1,u.number,k.kind
+ FROM bookings b JOIN packing_picks p ON p.business_id=sqlc.arg(business_id) AND p.line_id=b.lid
+ JOIN units u ON u.business_id=p.business_id AND u.id=p.unit_id
+ CROSS JOIN LATERAL (VALUES ('duplicate'),(u.state)) k(kind)
+ WHERE (k.kind='duplicate' AND (sqlc.arg(equipment)::boolean OR u.id=ANY(sqlc.arg(picks)::uuid[])))
+ OR (sqlc.arg(equipment)::boolean AND k.kind IN ('defective','retired'))
+), changes AS (
+ SELECT pid,num,kind,lo AS d,quantity AS delta FROM tracks
+ UNION ALL
+ SELECT pid,num,kind,hi+1,-quantity FROM tracks WHERE hi<sqlc.arg(last_day)::text::date
+), totals AS (
+ SELECT c.pid,c.num,c.kind,c.d,lead(c.d,1,sqlc.arg(last_day)::text::date+1) OVER w - 1 AS until_day,
+ (sum(sum(c.delta)) OVER w)::bigint AS demand
+ FROM changes c GROUP BY c.pid,c.num,c.kind,c.d
+ WINDOW w AS (PARTITION BY c.pid,c.num,c.kind ORDER BY c.d)
+), levels AS (
+ SELECT t.pid,t.num,t.kind,t.d,t.until_day,t.demand,
+ t.demand - CASE WHEN t.num=0 THEN x.capacity WHEN t.kind='duplicate' AND sqlc.arg(equipment)::boolean THEN 1 ELSE 0 END AS excess
+ FROM totals t JOIN limits x ON x.pid=t.pid
+), intervals AS (
+ SELECT pid,num,kind,d,until_day,excess,
+ min(d) FILTER (WHERE excess>0) OVER (PARTITION BY pid,num,kind ORDER BY d DESC) AS next_issue
+ FROM levels
+), contributors AS (
+ SELECT b.pid,b.num,b.kind,b.jid,i.next_issue AS d
+ FROM tracks b JOIN intervals i ON i.pid=b.pid AND i.num=b.num AND i.kind=b.kind AND i.d=b.lo
+ WHERE i.next_issue<=b.hi AND b.jid IS NOT NULL
+), conflicts AS (
+ SELECT i.pid,i.num,i.kind,i.d,i.until_day,i.excess,c.jid,
+ concat(i.pid,'/',i.kind,'/',i.num,'/',i.d,'/',c.jid) AS marker
+ FROM intervals i LEFT JOIN contributors c USING(pid,num,kind,d)
+ WHERE i.excess>0
+), ranked AS (
+ SELECT f.pid,f.num,f.kind,f.d,f.until_day,f.excess,f.jid,f.marker,
+ row_number() OVER (PARTITION BY f.pid ORDER BY f.marker COLLATE "C") AS seq
+ FROM conflicts f WHERE f.pid::text<>split_part(sqlc.arg(cursor_key)::text,'/',1) OR f.marker COLLATE "C">sqlc.arg(cursor_key)::text
+), peaks AS (
+ SELECT pid,max(demand) AS peak FROM totals WHERE num=0 GROUP BY pid
+)
+SELECT a.pid::uuid AS product_id,a.peak::bigint AS peak,coalesce(r.num,0)::integer AS number,
+ coalesce(r.kind,'')::text AS kind,coalesce(r.d::text,'')::text AS starts,coalesce(r.until_day::text,'')::text AS ends,
+ coalesce(r.excess,0)::bigint AS missing,coalesce(r.marker,'')::text AS marker,
+ coalesce(j.id,'00000000-0000-0000-0000-000000000000'::uuid)::uuid AS job_id,
+ coalesce(j.name,'')::text AS job_name,coalesce(j.first_day::text,'')::text AS job_first,coalesce(j.last_day::text,'')::text AS job_last
+FROM peaks a LEFT JOIN ranked r ON r.pid=a.pid AND r.seq<=101
+LEFT JOIN jobs j ON j.business_id=sqlc.arg(business_id) AND j.id=r.jid
+ORDER BY a.pid,r.seq LIMIT 10100;

@@ -26,6 +26,40 @@ type BusinessMember struct {
 	UserID     uuid.UUID `json:"user_id"`
 }
 
+type Job struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	Name       string    `json:"name"`
+	Place      string    `json:"place"`
+	Note       string    `json:"note"`
+	FirstDay   string    `json:"first_day"`
+	LastDay    string    `json:"last_day"`
+	State      string    `json:"state"`
+}
+
+type PackingLine struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ProductID  uuid.UUID `json:"product_id"`
+	JobID      uuid.UUID `json:"job_id"`
+	Quantity   int32     `json:"quantity"`
+	Packed     bool      `json:"packed"`
+}
+
+type PackingPick struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ProductID  uuid.UUID `json:"product_id"`
+	LineID     uuid.UUID `json:"line_id"`
+	UnitID     uuid.UUID `json:"unit_id"`
+}
+
 type Product struct {
 	ID           uuid.UUID  `json:"id"`
 	CreatedAt    time.Time  `json:"created_at"`

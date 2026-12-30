@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+test.use({ timezoneId: 'America/New_York' })
 test('warehouse through the real API', async ({ page }) => {
   const base = process.env.CASECOUNT_TEST_URL!
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -30,6 +31,39 @@ test('warehouse through the real API', async ({ page }) => {
   await page.getByLabel('Quantity').fill('3')
   await button('Add units').click()
   const unit = page.getByRole('article').first()
+  await expect(unit).toBeVisible()
+  const mixer = page.url()
+  await link('Jobs').click()
+  await page.getByLabel('Name', { exact: true }).fill('Soundcheck')
+  await button('Create draft').click()
+  await page.getByText('Add to packing list', { exact: true }).click()
+  await button('Mixer').click()
+  await page.getByText('Choose units').click()
+  const pick = page.getByRole('checkbox', { name: /Unit 1/ })
+  await pick.click()
+  const selected = page.locator('article span').filter({ hasText: /Unit 1/ })
+  await expect(selected).toBeVisible()
+  await page.route(
+    '**/jobs/*/preview',
+    (r) =>
+      r.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        json: { status: 500, code: 'internal_error', detail: 'Unavailable' },
+      }),
+    { times: 1 },
+  )
+  await pick.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(selected).toBeHidden()
+  await expect(page.getByText(/^Free /)).toBeHidden()
+  await expect(button('Print packing list')).toBeDisabled()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByRole('article')).toBeHidden()
+  await page.emulateMedia({ media: 'screen' })
+  await button('Save').click()
+  await expect(button('Print packing list')).toBeEnabled()
+  await page.goto(mixer)
   await unit.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Condition').selectOption('defective')
   await button('Save').click()
@@ -111,3 +145,151 @@ test('warehouse through the real API', async ({ page }) => {
   await page.reload()
   await expect(page.getByRole('alert')).toBeVisible()
 })
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test('pack and print ' + locale, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2025-01-16T01:00:00Z'))
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const base = process.env.CASECOUNT_TEST_URL!
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    const label = (key: string) => page.getByLabel(labels[key], { exact: true })
+    const check = async () => {
+      const issues = (await new AxeBuilder({ page }).analyze()).violations
+      expect(issues.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(base + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    const product = 'Cable ' + locale
+    await button('add').click()
+    await label('name').fill(product)
+    await page.getByLabel(labels.tracking).first().selectOption('count')
+    await button('save').click()
+    await label('delta').fill('12')
+    await button('change').click()
+    await expect(page.getByText(/\+12/)).toBeVisible()
+    await page.getByRole('link', { name: labels.jobs, exact: true }).click()
+    await expect(button('newJob')).toBeVisible()
+    await expect(label('firstDay')).toHaveValue('2025-01-15')
+    await check()
+    const name = 'Tour ' + locale
+    await label('name').fill(name)
+    await button('newJob').click()
+    await page.getByText(labels.addLine, { exact: true }).click()
+    await page.getByRole('button', { name: product, exact: true }).click()
+    await label('quantity').fill('15')
+    await label('place').fill('Hall A')
+    await page.route(
+      '**/jobs/*',
+      (r) =>
+        r.request().method() === 'PATCH'
+          ? r.fulfill({ status: 500, json: { code: 'internal_error' } })
+          : r.continue(),
+      { times: 1 },
+    )
+    await button('save').click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(label('place')).toHaveValue('Hall A')
+    let firstWarning = true
+    await page.route(
+      '**/jobs/*',
+      async (r) => {
+        const response = await r.fetch()
+        const json = await response.json()
+        const continuation = structuredClone(json.review)
+        continuation.availability[0].issues[0].jobs = [
+          {
+            name: 'Opening',
+            id: crypto.randomUUID(),
+            state: 'confirmed',
+            first_day: '2025-01-15',
+            last_day: '2025-01-15',
+          },
+        ]
+        await page.route('**/preview?cursor=*', (route) => route.fulfill({ json: continuation }), {
+          times: 1,
+        })
+        if (firstWarning) {
+          json.review.digest = '0'.repeat(64)
+          firstWarning = false
+        }
+        json.review.availability[0].next_cursor = 'another'
+        await r.fulfill({ response, json })
+      },
+      { times: 2 },
+    )
+    await button('confirm').click()
+    await expect(button('proceed')).toBeDisabled()
+    await button('next').click()
+    await expect(button('proceed')).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveText(labels.conflictsChanged)
+    await expect(label('quantity')).toHaveValue('15')
+    await expect(label('place')).toHaveValue('Hall A')
+    await button('reviewAgain').click()
+    await expect(page.getByText(labels.shortage.replace('{n}', '3'), { exact: true })).toBeVisible()
+    await expect(button('proceed')).toHaveCount(0)
+    const retry = page.waitForRequest((request) => request.method() === 'PATCH')
+    await button('confirm').click()
+    expect(Object.keys((await retry).postDataJSON())).toEqual(['plan'])
+    await expect(button('proceed')).toBeDisabled()
+    await button('next').click()
+    await expect(page.getByRole('link', { name: /Opening/ })).toBeVisible()
+    await expect(button('proceed')).toBeEnabled()
+    await check()
+    await button('proceed').click()
+    await expect(page.getByText(labels.confirmed, { exact: true })).toBeVisible()
+    await page.getByRole('checkbox').click()
+    await button('save').click()
+    await expect(page.getByText(labels.saved, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('checkbox')).toBeChecked()
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.locator('aside')).toBeHidden()
+    await expect(button('save')).toBeHidden()
+    await expect(page.getByText(/☑/)).toBeVisible()
+    await expect(page.getByText(/Hall A/).first()).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
+    const refresh = () =>
+      page.evaluate(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    await label('place').fill('Unsaved edit')
+    await page.route('**/jobs/*', (r) => r.fulfill({ status: 500, json: { code: 'internal_error' } }), {
+      times: 1,
+    })
+    await refresh()
+    await expect(button('retry')).toBeVisible()
+    await expect(label('place')).toHaveValue('Unsaved edit')
+    await button('retry').click()
+    await expect(button('retry')).toBeHidden()
+    await expect(label('place')).toHaveValue('Unsaved edit')
+
+    await label('place').fill('Hall A')
+    await page.route(
+      '**/jobs/*',
+      async (r) => {
+        const response = await r.fetch()
+        const json = await response.json()
+        json.review.plan.place = 'New hall'
+        await r.fulfill({ response, json })
+      },
+      { times: 1 },
+    )
+    await refresh()
+    await expect(label('place')).toHaveValue('New hall')
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByText(/New hall/)).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
+    const job = page.url()
+    await page.getByRole('link', { name: labels.equipment, exact: true }).click()
+    await page.getByRole('link', { name: product, exact: true }).click()
+    await label('delta').fill('-1')
+    await button('change').click()
+    await expect(page.getByText(labels.impact)).toBeVisible()
+    await expect(page.getByRole('link', { name: new RegExp(name) }).first()).toBeVisible()
+    await page.goto(job)
+    await button('cancelJob').click()
+    await expect(button('reopen')).toBeVisible()
+  })
+}

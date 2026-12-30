@@ -36,6 +36,51 @@ func (e ChangeReason) Valid() bool {
 	}
 }
 
+// Defines values for IssueKind.
+const (
+	IssueKindDefective IssueKind = "defective"
+	IssueKindDuplicate IssueKind = "duplicate"
+	IssueKindRetired   IssueKind = "retired"
+	IssueKindShortage  IssueKind = "shortage"
+)
+
+// Valid indicates whether the value is a known member of the IssueKind enum.
+func (e IssueKind) Valid() bool {
+	switch e {
+	case IssueKindDefective:
+		return true
+	case IssueKindDuplicate:
+		return true
+	case IssueKindRetired:
+		return true
+	case IssueKindShortage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JobSummaryState.
+const (
+	JobSummaryStateCanceled  JobSummaryState = "canceled"
+	JobSummaryStateConfirmed JobSummaryState = "confirmed"
+	JobSummaryStateDraft     JobSummaryState = "draft"
+)
+
+// Valid indicates whether the value is a known member of the JobSummaryState enum.
+func (e JobSummaryState) Valid() bool {
+	switch e {
+	case JobSummaryStateCanceled:
+		return true
+	case JobSummaryStateConfirmed:
+		return true
+	case JobSummaryStateDraft:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NewChangeReason.
 const (
 	NewChangeReasonCorrection NewChangeReason = "correction"
@@ -75,20 +120,44 @@ func (e NewProductTracking) Valid() bool {
 	}
 }
 
+// Defines values for PlanState.
+const (
+	PlanStateCanceled  PlanState = "canceled"
+	PlanStateConfirmed PlanState = "confirmed"
+	PlanStateDraft     PlanState = "draft"
+)
+
+// Valid indicates whether the value is a known member of the PlanState enum.
+func (e PlanState) Valid() bool {
+	switch e {
+	case PlanStateCanceled:
+		return true
+	case PlanStateConfirmed:
+		return true
+	case PlanStateDraft:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
-	Archived          ProblemCode = "archived"
-	Conflict          ProblemCode = "conflict"
-	Forbidden         ProblemCode = "forbidden"
-	InsufficientStock ProblemCode = "insufficient_stock"
-	InternalError     ProblemCode = "internal_error"
-	InvalidCursor     ProblemCode = "invalid_cursor"
-	InvalidQuantity   ProblemCode = "invalid_quantity"
-	InvalidRequest    ProblemCode = "invalid_request"
-	MethodNotAllowed  ProblemCode = "method_not_allowed"
-	NotFound          ProblemCode = "not_found"
-	Unauthorized      ProblemCode = "unauthorized"
-	WrongTracking     ProblemCode = "wrong_tracking"
+	Archived            ProblemCode = "archived"
+	Conflict            ProblemCode = "conflict"
+	Forbidden           ProblemCode = "forbidden"
+	InsufficientStock   ProblemCode = "insufficient_stock"
+	InternalError       ProblemCode = "internal_error"
+	InvalidCursor       ProblemCode = "invalid_cursor"
+	InvalidPick         ProblemCode = "invalid_pick"
+	InvalidQuantity     ProblemCode = "invalid_quantity"
+	InvalidRequest      ProblemCode = "invalid_request"
+	MethodNotAllowed    ProblemCode = "method_not_allowed"
+	NotFound            ProblemCode = "not_found"
+	ReservationConflict ProblemCode = "reservation_conflict"
+	StaleJob            ProblemCode = "stale_job"
+	Unauthorized        ProblemCode = "unauthorized"
+	WrongTracking       ProblemCode = "wrong_tracking"
 )
 
 // Valid indicates whether the value is a known member of the ProblemCode enum.
@@ -106,6 +175,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case InvalidCursor:
 		return true
+	case InvalidPick:
+		return true
 	case InvalidQuantity:
 		return true
 	case InvalidRequest:
@@ -113,6 +184,10 @@ func (e ProblemCode) Valid() bool {
 	case MethodNotAllowed:
 		return true
 	case NotFound:
+		return true
+	case ReservationConflict:
+		return true
+	case StaleJob:
 		return true
 	case Unauthorized:
 		return true
@@ -219,6 +294,31 @@ func (e ListProductsParamsTracking) Valid() bool {
 	}
 }
 
+// Availability Availability for equipment planning.
+type Availability struct {
+	// Free Example: 3
+	Free   int64   `json:"free"`
+	Issues []Issue `json:"issues"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+
+	// NextCursor Continue after 100 conflict entries using preview or availability with the same input.
+	//
+	// Example: 019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
+	ProductId openapi_types.UUID `json:"product_id"`
+
+	// Requested Example: 1
+	Requested int32          `json:"requested"`
+	Selected  []SelectedUnit `json:"selected"`
+
+	// Tracking Example: unit
+	Tracking string `json:"tracking"`
+}
+
 // Business Business fields for warehouse inventory.
 type Business struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -261,6 +361,71 @@ type ChangePage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// Figures Figures for equipment planning.
+type Figures struct {
+	Items []Availability `json:"items"`
+}
+
+// Issue Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs.
+type Issue struct {
+	// FirstDay Example: 2027-01-01
+	FirstDay string       `json:"first_day"`
+	Jobs     []JobSummary `json:"jobs"`
+
+	// Kind Example: shortage
+	Kind IssueKind `json:"kind"`
+
+	// LastDay Example: 2027-01-01
+	LastDay string `json:"last_day"`
+
+	// Missing Example: 1
+	Missing int64 `json:"missing"`
+
+	// Number Example: 1
+	Number int32 `json:"number"`
+}
+
+// IssueKind Example: shortage
+type IssueKind string
+
+// Job Job for equipment planning.
+type Job struct {
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Review Review for equipment planning.
+	Review Review `json:"review"`
+}
+
+// JobPage Job Page for equipment planning.
+type JobPage struct {
+	Items []JobSummary `json:"items"`
+
+	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
+}
+
+// JobSummary Job Summary for equipment planning.
+type JobSummary struct {
+	// FirstDay Example: 2027-01-01
+	FirstDay string `json:"first_day"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// LastDay Example: 2027-01-01
+	LastDay string `json:"last_day"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+
+	// State Example: draft
+	State JobSummaryState `json:"state"`
+}
+
+// JobSummaryState Example: draft
+type JobSummaryState string
+
 // Me Me fields for warehouse inventory.
 type Me struct {
 	// Businesses Example: [{"id":"019b72cd-bdce-7541-8069-78490982a211","name":"Mixer"}]
@@ -280,6 +445,11 @@ type Me struct {
 type NewChange struct {
 	// Delta Example: 1
 	Delta int32 `json:"delta"`
+
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
 
 	// Note Example: Warehouse
 	Note *string `json:"note,omitempty"`
@@ -312,6 +482,57 @@ type NewProduct struct {
 // NewProductTracking Example: unit
 type NewProductTracking string
 
+// PackingLine Packing Line for equipment planning.
+type PackingLine struct {
+	// Packed Example: false
+	Packed *bool                `json:"packed"`
+	Picks  []openapi_types.UUID `json:"picks"`
+
+	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
+	ProductId openapi_types.UUID `json:"product_id"`
+
+	// Quantity Example: 1
+	Quantity int32 `json:"quantity"`
+}
+
+// Period Period for equipment planning.
+type Period struct {
+	// FirstDay Example: 2027-01-01
+	FirstDay string `json:"first_day"`
+
+	// LastDay Example: 2027-01-01
+	LastDay  string               `json:"last_day"`
+	Products []openapi_types.UUID `json:"products"`
+}
+
+// Plan Plan for equipment planning.
+type Plan struct {
+	// FirstDay Example: 2027-01-01
+	FirstDay string `json:"first_day"`
+
+	// LastDay Example: 2027-01-01
+	LastDay string        `json:"last_day"`
+	Lines   []PackingLine `json:"lines"`
+
+	// Name Example: Concert
+	Name string `json:"name"`
+
+	// Note Example: Concert
+	Note *string `json:"note,omitempty"`
+
+	// Place Example: Concert
+	Place *string `json:"place,omitempty"`
+
+	// State Example: draft
+	State PlanState `json:"state"`
+
+	// Version Example: 2027-01-01T00:00:00Z
+	Version *string `json:"version,omitempty"`
+}
+
+// PlanState Example: draft
+type PlanState string
+
 // Problem Problem fields for warehouse inventory.
 type Problem struct {
 	// Code Example: invalid_request
@@ -324,6 +545,9 @@ type Problem struct {
 	//
 	// Example: Keycloak
 	Provider *string `json:"provider,omitempty"`
+
+	// Review Review for equipment planning.
+	Review *Review `json:"review,omitempty"`
 
 	// Status Example: 400
 	Status int32 `json:"status"`
@@ -395,6 +619,42 @@ type ProductPage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// Review Review for equipment planning.
+type Review struct {
+	Availability []Availability `json:"availability"`
+
+	// Digest Identifies the complete plan and availability in a conflict response.
+	//
+	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+	Digest *string `json:"digest,omitempty"`
+
+	// Plan Plan for equipment planning.
+	Plan Plan `json:"plan"`
+}
+
+// SelectedUnit Selected Unit for equipment planning.
+type SelectedUnit struct {
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Number Example: 1
+	Number int32 `json:"number"`
+
+	// State Example: ready
+	State string `json:"state"`
+}
+
+// Submission Submission for equipment planning.
+type Submission struct {
+	// AcknowledgeDigest Digest returned with the reservation conflict warning. Send it with the same plan after reviewing all conflict pages.
+	//
+	// Example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+	AcknowledgeDigest *string `json:"acknowledge_digest,omitempty"`
+
+	// Plan Plan for equipment planning.
+	Plan Plan `json:"plan"`
+}
+
 // Unit Unit fields for warehouse inventory.
 type Unit struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -418,12 +678,22 @@ type UnitState string
 
 // UnitBatch Unit Batch fields for warehouse inventory.
 type UnitBatch struct {
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
+
 	// Quantity Example: 1
 	Quantity int32 `json:"quantity"`
 }
 
 // UnitEdit Unit Edit fields for warehouse inventory.
 type UnitEdit struct {
+	// ImpactFrom First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+	//
+	// Example: 2026-01-15
+	ImpactFrom *string `json:"impact_from,omitempty"`
+
 	// Note Example: Warehouse
 	Note *string `json:"note,omitempty"`
 
@@ -444,6 +714,27 @@ type UnitPage struct {
 
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
 	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// AvailabilityParams defines parameters for Availability.
+type AvailabilityParams struct {
+	// Cursor Continue the conflict list for one product using its next_cursor.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListJobsParams defines parameters for ListJobs.
+type ListJobsParams struct {
+	// Limit Maximum number of results per page.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PreviewJobParams defines parameters for PreviewJob.
+type PreviewJobParams struct {
+	// Cursor Continue the conflict list for one product using its next_cursor.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListProductsParams defines parameters for ListProducts.
@@ -485,6 +776,18 @@ type ListUnitsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// AvailabilityJSONRequestBody defines body for Availability for application/json ContentType.
+type AvailabilityJSONRequestBody = Period
+
+// CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
+type CreateJobJSONRequestBody = Plan
+
+// EditJobJSONRequestBody defines body for EditJob for application/json ContentType.
+type EditJobJSONRequestBody = Submission
+
+// PreviewJobJSONRequestBody defines body for PreviewJob for application/json ContentType.
+type PreviewJobJSONRequestBody = Plan
+
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = NewProduct
 
@@ -502,6 +805,24 @@ type EditUnitJSONRequestBody = UnitEdit
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// Availability Check free equipment across inclusive days
+	// (POST /v1/businesses/{business_id}/availability)
+	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params AvailabilityParams)
+	// ListJobs List jobs
+	// (GET /v1/businesses/{business_id}/jobs)
+	ListJobs(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListJobsParams)
+	// CreateJob Create a draft job
+	// (POST /v1/businesses/{business_id}/jobs)
+	CreateJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// GetJob Read a packing list
+	// (GET /v1/businesses/{business_id}/jobs/{job_id})
+	GetJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	// EditJob Replace a plan and change its state
+	// (PATCH /v1/businesses/{business_id}/jobs/{job_id})
+	EditJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID)
+	// PreviewJob Preview a packing list without saving
+	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
+	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
 	// ListProducts Search equipment
 	// (GET /v1/businesses/{business_id}/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListProductsParams)
@@ -548,6 +869,250 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// Availability operation middleware
+func (siw *ServerInterfaceWrapper) Availability(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AvailabilityParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Availability(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListJobs operation middleware
+func (siw *ServerInterfaceWrapper) ListJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListJobsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListJobs(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateJob operation middleware
+func (siw *ServerInterfaceWrapper) CreateJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateJob(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJob operation middleware
+func (siw *ServerInterfaceWrapper) GetJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJob(w, r, businessId, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditJob operation middleware
+func (siw *ServerInterfaceWrapper) EditJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditJob(w, r, businessId, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewJob operation middleware
+func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewJobParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewJob(w, r, businessId, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListProducts operation middleware
 func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.Request) {
@@ -1188,6 +1753,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/units/{unit_id}", wrapper.EditUnit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/products/{product_id}/stock-changes", wrapper.ListChanges)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/products/{product_id}/stock-changes", wrapper.ChangeStock)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs", wrapper.ListJobs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs", wrapper.CreateJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}", wrapper.GetJob)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}", wrapper.EditJob)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/jobs/{job_id}/preview", wrapper.PreviewJob)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/availability", wrapper.Availability)
 
 	return m
 }

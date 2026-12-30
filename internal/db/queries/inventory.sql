@@ -23,8 +23,9 @@ CROSS JOIN LATERAL (
  WHERE business_id=p.business_id AND product_id=p.id
 ) c
 WHERE p.business_id=$1 AND p.id>sqlc.arg(after_id)::uuid
+AND (coalesce(cardinality(sqlc.arg(ids)::uuid[]),0)=0 OR p.id=ANY(sqlc.arg(ids)))
 AND (sqlc.narg(target)::uuid IS NULL OR p.id=sqlc.narg(target))
-AND (sqlc.narg(target)::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=sqlc.arg(archived)::boolean)
+AND (cardinality(sqlc.arg(ids))>0 OR sqlc.narg(target)::uuid IS NOT NULL OR (p.archived_at IS NOT NULL)=sqlc.arg(archived)::boolean)
 AND (sqlc.arg(kind)::text='' OR p.tracking=sqlc.arg(kind))
 AND (strpos(lower(p.name),lower(sqlc.arg(search)::text))>0 OR strpos(lower(p.manufacturer),lower(sqlc.arg(search)))>0 OR strpos(lower(p.category),lower(sqlc.arg(search)))>0)
 ORDER BY p.id LIMIT sqlc.arg(page_size);
@@ -54,6 +55,10 @@ INSERT INTO units(business_id,product_id,number) SELECT $1,$2,generate_series(sq
 
 -- name: Units :many
 SELECT id,number,serial_number,note,state FROM units WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;
+
+-- name: LockUnitProduct :one
+SELECT p.id FROM products p JOIN units u ON u.business_id=p.business_id AND u.product_id=p.id
+WHERE u.business_id=$1 AND u.id=$2 FOR UPDATE OF p;
 
 -- name: LockUnit :one
 SELECT u.state,p.archived_at FROM units u

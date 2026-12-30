@@ -4,7 +4,20 @@ const { t } = useI18n()
 usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
-const { data, error, refetch, product, busy, message } = useWarehouse()
+const {
+  firstDay,
+  lastDay,
+  figure,
+  moreIssues,
+  calculating,
+  unavailable,
+  data,
+  error,
+  refetch,
+  product,
+  busy,
+  message,
+} = useWarehouse()
 const adding = ref(false)
 const q = ref('')
 const tracking = ref('')
@@ -56,6 +69,8 @@ function search() {
     </div>
     <p v-else-if="!data" role="status">{{ t('loading') }}</p>
     <template v-else>
+      <JobDays v-model:first="firstDay" v-model:last="lastDay" />
+      <p v-if="unavailable" role="alert">{{ t('error') }}</p>
       <p v-if="!data.products.length">{{ t('empty') }}</p>
       <div v-for="item in data.products" :key="item.id" class="item">
         <div>
@@ -66,6 +81,15 @@ function search() {
           }}</small>
         </div>
         <StockTotals :item="item" />
+        <div class="total">
+          <small>{{ t('free') }}</small>{{ calculating ? '…' : (figure(item.id)?.free ?? '–') }}
+        </div>
+        <JobIssues
+          v-if="figure(item.id)"
+          style="grid-column: 1/-1"
+          :item="figure(item.id)!"
+          :load="moreIssues"
+        />
       </div>
       <NuxtLink v-if="route.query.cursor" :to="{ query: { ...route.query, cursor: undefined } }">{{
         t('first')

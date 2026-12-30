@@ -2,22 +2,27 @@
 package httpserver_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"github.com/google/uuid"
 	"github.com/ostendorf-cloud/casecount/internal/api/gen"
 	"github.com/ostendorf-cloud/casecount/internal/auth"
 	"github.com/ostendorf-cloud/casecount/internal/config"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	"github.com/ostendorf-cloud/casecount/internal/httpserver"
+	"github.com/ostendorf-cloud/casecount/internal/inventory"
 	"github.com/ostendorf-cloud/casecount/internal/oidcstub"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func must(t *testing.T, e error) {
@@ -91,7 +96,7 @@ func TestRouter(t *testing.T) {
 	random := uuid.NewString()
 	products := "/v1/businesses/" + random + "/products"
 	detail := products + "/" + random
-	writes := map[string]string{products: "POST", detail: "PATCH", detail + "/archive": "POST", detail + "/restore": "POST", detail + "/units": "POST", detail + "/stock-changes": "POST", "/v1/businesses/" + random + "/units/" + random: "PATCH", "/v1/auth/sign-out": "POST"}
+	writes := map[string]string{"/v1/businesses/" + random + "/jobs": "POST", "/v1/businesses/" + random + "/jobs/" + random: "PATCH", "/v1/businesses/" + random + "/availability": "POST", products: "POST", detail: "PATCH", detail + "/archive": "POST", detail + "/restore": "POST", detail + "/units": "POST", detail + "/stock-changes": "POST", "/v1/businesses/" + random + "/units/" + random: "PATCH", "/v1/auth/sign-out": "POST"}
 	for path, m := range writes {
 		request(m, path, "", 401, "unauthorized", nil)
 	}
@@ -149,6 +154,14 @@ func TestRouter(t *testing.T) {
 	request("GET", products+"?cursor=bad", "", 400, "invalid_cursor", nil)
 	request("POST", products, `{"name":"Mixer","tracking":"unit","extra":1}`, 400, "invalid_request", nil)
 	request("POST", products, `{"name":"`+strings.Repeat("x", 121)+`","tracking":"unit"}`, 400, "invalid_request", nil)
+	pad := func(body string, size int) string {
+		t.Helper()
+		if len(body) >= size {
+			t.Fatalf("request has %d bytes, want fewer than %d", len(body), size)
+		}
+		return body + strings.Repeat(" ", size-len(body))
+	}
+	request("POST", products, pad(`{"name":"Normal product","tracking":"unit"}`, (32<<10)+1), 400, "invalid_request", nil)
 	var product gen.Product
 	for range 3 {
 		request("POST", products, `{"name":"Mixer","tracking":"unit"}`, 200, "", &product)
@@ -197,6 +210,369 @@ func TestRouter(t *testing.T) {
 	if len(seen) != 3 {
 		t.Fatal("incomplete pages")
 	}
+	root := "/v1/businesses/" + me.Businesses[0].Id.String()
+	jobs := root + "/jobs"
+	request("GET", jobs+"/"+random, "", 404, "not_found", nil)
+	request("GET", "/v1/businesses/"+foreign.String()+"/jobs", "", 404, "not_found", nil)
+	encode := func(v any) string { t.Helper(); data, e := json.Marshal(v); must(t, e); return string(data) }
+	start := "2099-01-01"
+	end := "2099-01-02"
+	line := gen.PackingLine{Packed: new(false), ProductId: product.Id, Quantity: 2, Picks: []uuid.UUID{units.Items[0].Id}}
+	plan := gen.Plan{Name: "Show", State: "draft", FirstDay: start, LastDay: start, Lines: []gen.PackingLine{line}}
+	bad := plan
+	bad.LastDay = "2098-12-31"
+	request("POST", jobs, encode(bad), 400, "invalid_request", nil)
+	bad.LastDay = start
+	bad.Lines = []gen.PackingLine{line, line}
+	request("POST", jobs, encode(bad), 400, "invalid_request", nil)
+	for _, picks := range [][]uuid.UUID{{foreignUnit}, {line.Picks[0], line.Picks[0]}, {line.Picks[0], units.Items[1].Id, units.Items[2].Id}} {
+		bad.Lines = []gen.PackingLine{line}
+		bad.Lines[0].Picks = picks
+		if len(picks) == 1 {
+			request("POST", jobs, encode(bad), 404, "not_found", nil)
+		} else {
+			request("POST", jobs, encode(bad), 400, "invalid_pick", nil)
+		}
+	}
+	create := func(p gen.Plan) gen.Job {
+		t.Helper()
+		var job gen.Job
+		request("POST", jobs, encode(p), 200, "", &job)
+		return job
+	}
+	save := func(j gen.Job, state gen.PlanState, digest *string) gen.Job {
+		t.Helper()
+		j.Review.Plan.State = state
+		var result gen.Job
+		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, AcknowledgeDigest: digest}), 200, "", &result)
+		return result
+	}
+	warn := func(j gen.Job, digest *string) *gen.Review {
+		t.Helper()
+		j.Review.Plan.State = "confirmed"
+		var problem gen.Problem
+		request("PATCH", jobs+"/"+j.Id.String(), encode(gen.Submission{Plan: j.Review.Plan, AcknowledgeDigest: digest}), 409, "reservation_conflict", &problem)
+		if problem.Review == nil {
+			t.Fatal("missing review")
+		}
+		return problem.Review
+	}
+	free := func(want int64) {
+		t.Helper()
+		var figures gen.Figures
+		request("POST", root+"/availability", encode(gen.Period{FirstDay: start, LastDay: end, Products: []uuid.UUID{product.Id}}), 200, "", &figures)
+		if figures.Items[0].Free != want {
+			t.Fatalf("free %+v", figures)
+		}
+	}
+	showDraft := create(plan)
+	confirm := showDraft.Review.Plan
+	confirm.State = "confirmed"
+	firstPath := jobs + "/" + showDraft.Id.String()
+	for _, digest := range []any{"not-a-digest", "", strings.Repeat("a", 63), strings.Repeat("0", 65), strings.Repeat("A", 64), strings.Repeat("g", 64), nil} {
+		body := encode(map[string]any{"plan": confirm, "acknowledge_digest": digest})
+		request("PATCH", firstPath, body, 400, "invalid_request", nil)
+	}
+	var savedDraft gen.Job
+	request("GET", firstPath, "", 200, "", &savedDraft)
+	if savedDraft.Review.Plan.State != "draft" || *savedDraft.Review.Plan.Version != *showDraft.Review.Plan.Version {
+		t.Fatal("invalid acknowledgment changed the draft")
+	}
+	a := save(showDraft, "confirmed", nil)
+	plan.FirstDay = end
+	plan.LastDay = end
+	plan.Name = "Second"
+	second := save(create(plan), "confirmed", nil)
+	free(1)
+	plan.Name = "Tour"
+	plan.FirstDay = start
+	plan.Lines[0].Quantity = 1
+	tour := create(plan)
+	var preview gen.Review
+	proposal := tour.Review.Plan
+	proposal.LastDay = "2099-01-03"
+	request("POST", jobs+"/"+tour.Id.String()+"/preview", encode(proposal), 200, "", &preview)
+	if len(preview.Availability) != 1 || preview.Availability[0].Free != 1 || len(preview.Availability[0].Issues) != 2 {
+		t.Fatalf("bad preview %+v", preview)
+	}
+	var unchanged gen.Job
+	request("GET", jobs+"/"+tour.Id.String(), "", 200, "", &unchanged)
+	if unchanged.Review.Plan.LastDay != end {
+		t.Fatal("preview was persisted")
+	}
+	warning := warn(tour, nil)
+	if warning.Digest == nil || warning.Availability[0].Issues[0].Kind != "duplicate" {
+		t.Fatal("expected duplicate with spare capacity")
+	}
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(map[string]any{"plan": warning.Plan, "acknowledge": warning}), 400, "invalid_request", nil)
+	tour.Review.Plan.Lines[0].Quantity = 2
+	warning = warn(tour, warning.Digest)
+	free(1)
+	second = save(second, "canceled", nil)
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: warning.Plan, AcknowledgeDigest: warning.Digest}), 409, "reservation_conflict", nil)
+	warning = warn(tour, warning.Digest)
+	if warning.Availability[0].Issues[0].Jobs[0].Id != a.Id {
+		t.Fatal("wrong contributor")
+	}
+	previous := tour.Review.Plan
+	tour = save(tour, "confirmed", warning.Digest)
+	request("PATCH", jobs+"/"+tour.Id.String(), encode(gen.Submission{Plan: previous}), 409, "stale_job", nil)
+	free(-1)
+	tour.Review.Plan.Lines[0].Packed = new(true)
+	tour = save(tour, "confirmed", nil)
+	tourPath := jobs + "/" + tour.Id.String()
+	for _, replacement := range []string{"", `"packed":null,`} {
+		malformed := func(p gen.Plan) string { return strings.Replace(encode(p), `"packed":true,`, replacement, 1) }
+		draft := tour.Review.Plan
+		draft.State, draft.Version = "draft", nil
+		request("POST", jobs, malformed(draft), 400, "invalid_request", nil)
+		body := malformed(tour.Review.Plan)
+		request("POST", tourPath+"/preview", body, 400, "invalid_request", nil)
+		request("PATCH", tourPath, `{"plan":`+body+`}`, 400, "invalid_request", nil)
+	}
+	var packedJob gen.Job
+	request("GET", tourPath, "", 200, "", &packedJob)
+	if !*packedJob.Review.Plan.Lines[0].Packed {
+		t.Fatal("invalid edit cleared packed mark")
+	}
+	tour.Review.Plan.Lines[0].Quantity = 3
+	warn(tour, nil)
+	free(-1)
+	request("PATCH", unit, `{"impact_from":"2099-01-01"}`, 400, "invalid_request", nil)
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-02-29"}`, 400, "invalid_request", nil)
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-01-03"}`, 204, "", nil)
+	var impacted gen.Figures
+	request("PATCH", unit, `{"state":"defective","impact_from":"2099-01-01"}`, 200, "", &impacted)
+	request("POST", jobs, encode(plan), 400, "invalid_pick", nil)
+	if len(impacted.Items[0].Issues) < 2 {
+		t.Fatal("lost invalid pick")
+	}
+	request("PATCH", unit, `{"state":"retired"}`, 200, "", &impacted)
+	tour = save(tour, "canceled", nil)
+	free(0)
+	request("PATCH", unit, `{"state":"ready"}`, 204, "", nil)
+	free(1)
+	second = save(second, "draft", nil)
+
+	second.Review.Plan.Lines = []gen.PackingLine{}
+	save(second, "draft", nil)
+	request("POST", path+"/archive", "", 204, "", nil)
+	request("POST", jobs, encode(plan), 409, "archived", nil)
+	request("GET", jobs+"/"+tour.Id.String(), "", 200, "", nil)
+	request("POST", path+"/restore", "", 204, "", nil)
+
+	var cable gen.Product
+	request("POST", products, `{"name":"Cable","tracking":"count"}`, 200, "", &cable)
+	changes := products + "/" + cable.Id.String() + "/stock-changes"
+	bad.Lines = []gen.PackingLine{{Packed: new(false), ProductId: cable.Id, Quantity: 1, Picks: line.Picks}}
+	request("POST", jobs, encode(bad), 400, "invalid_pick", nil)
+	bad.Lines[0].Quantity = 0
+	request("POST", jobs, encode(bad), 400, "invalid_request", nil)
+	request("POST", changes, `{"delta":1,"reason":"purchase"}`, 204, "", nil)
+	plan.Lines = []gen.PackingLine{{Packed: new(false), Quantity: 1, ProductId: cable.Id, Picks: []uuid.UUID{}}}
+	first := create(plan)
+	plan.Name = "Rival"
+	rival := create(plan)
+	type response struct {
+		status int
+		data   []byte
+		err    error
+	}
+	race := func(method, url, body string, ch chan response) {
+		req, err := http.NewRequestWithContext(t.Context(), method, base+url, strings.NewReader(body))
+		if err != nil {
+			ch <- response{err: err}
+			return
+		}
+		req.Header.Set("Origin", base)
+		req.Header.Set("X-CSRF-Token", csrf)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			ch <- response{err: err}
+			return
+		}
+		defer func() { _ = res.Body.Close() }()
+		data, err := io.ReadAll(res.Body)
+		ch <- response{res.StatusCode, data, err}
+	}
+	ch := make(chan response, 2)
+	submit := func(job gen.Job) {
+		job.Review.Plan.State = "confirmed"
+		go race("PATCH", jobs+"/"+job.Id.String(), encode(gen.Submission{Plan: job.Review.Plan}), ch)
+	}
+	submit(first)
+	submit(rival)
+	won, lost := <-ch, <-ch
+	if won.status == 409 {
+		won, lost = lost, won
+	}
+	must(t, won.err)
+	must(t, lost.err)
+	var winner gen.Job
+	var problem gen.Problem
+	must(t, json.Unmarshal(won.data, &winner))
+	must(t, json.Unmarshal(lost.data, &problem))
+	if won.status != 200 || lost.status != 409 || problem.Review == nil || problem.Review.Availability[0].Issues[0].Jobs[0].Name != winner.Review.Plan.Name {
+		t.Fatal("last item race")
+	}
+	save(winner, "canceled", nil)
+	plan.Name = "Third"
+	third := create(plan)
+	submit(third)
+	go race("POST", changes, `{"delta":-1,"reason":"loss"}`, ch)
+	one, two := <-ch, <-ch
+	must(t, one.err)
+	must(t, two.err)
+	if one.status > two.status {
+		one, two = two, one
+	}
+	if [2]int{one.status, two.status} != [2]int{200, 200} && [2]int{one.status, two.status} != [2]int{204, 409} {
+		t.Fatalf("loss race %d %d", one.status, two.status)
+	}
+
+	request("POST", changes, `{"delta":4,"reason":"purchase"}`, 204, "", nil)
+	plan.FirstDay = "2100-01-01"
+	plan.LastDay = plan.FirstDay
+	plan.Lines = append(plan.Lines, gen.PackingLine{Packed: new(false), ProductId: product.Id, Quantity: 1, Picks: []uuid.UUID{}})
+	left := save(create(plan), "confirmed", nil)
+	plan.Lines[0], plan.Lines[1] = plan.Lines[1], plan.Lines[0]
+	right := save(create(plan), "confirmed", nil)
+	left.Review.Plan.LastDay = "2100-01-02"
+	right.Review.Plan.LastDay = "2100-01-02"
+	submit(left)
+	submit(right)
+	for range 2 {
+		result := <-ch
+		must(t, result.err)
+		if result.status != 200 {
+			t.Fatalf("concurrent edit %d", result.status)
+		}
+	}
+	plan.FirstDay = "2101-05-04"
+	plan.LastDay = plan.FirstDay
+	plan.Lines = []gen.PackingLine{line}
+	picked := create(plan)
+	submit(picked)
+	go race("PATCH", unit, `{"state":"retired"}`, ch)
+	one, two = <-ch, <-ch
+	must(t, one.err)
+	must(t, two.err)
+	if one.status > two.status {
+		one, two = two, one
+	}
+	if one.status != 200 || two.status != 200 && two.status != 409 {
+		t.Fatalf("unit race %d %d", one.status, two.status)
+	}
+	large := gen.Plan{Name: "Festival", State: "draft", FirstDay: "2102-01-01", LastDay: "2102-03-01"}
+	for i := range 100 {
+		var item gen.Product
+		request("POST", products, `{"tracking":"count","name":"Stand `+strconv.Itoa(i)+`"}`, 200, "", &item)
+		request("POST", products+"/"+item.Id.String()+"/stock-changes", `{"delta":40,"reason":"purchase"}`, 204, "", nil)
+		large.Lines = append(large.Lines, gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 1, Picks: []uuid.UUID{}})
+	}
+	for i := range 40 {
+		booking := large
+		booking.FirstDay = time.Date(2102, 1, i+1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		save(create(booking), "confirmed", nil)
+	}
+	for i := range large.Lines {
+		large.Lines[i].Quantity = 40
+	}
+	festival := create(large)
+	review := warn(festival, nil)
+	if size := len(encode(review)); size > 1<<20 || review.Digest == nil || len(review.Availability) != 100 {
+		t.Fatalf("unexpected review size %d", size)
+	}
+	for _, item := range review.Availability {
+		if len(item.Issues) != 40 {
+			t.Fatal("missing intervals")
+		}
+		for i, v := range item.Issues {
+			if v.Missing != int64(i+1) || len(v.Jobs) != 1 || v.Jobs[0].FirstDay != v.FirstDay {
+				t.Fatalf("interval %+v", v)
+			}
+		}
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := inventory.Digest(canceled, nil, me.Businesses[0].Id, festival.Id, *review, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled review: %v", err)
+	}
+	retry := gen.Submission{Plan: review.Plan, AcknowledgeDigest: review.Digest}
+	festivalPath := jobs + "/" + festival.Id.String()
+	retry.Plan.Name = "Edited"
+	request("PATCH", festivalPath, encode(retry), 409, "reservation_conflict", nil)
+	retry.Plan.Name = large.Name
+	request("PATCH", festivalPath, encode(retry), 200, "", nil)
+	single := large
+	single.Lines = single.Lines[:1]
+	single.FirstDay, single.LastDay = "2103-01-01", "2103-01-01"
+	itemPath := products + "/" + single.Lines[0].ProductId.String() + "/stock-changes"
+	request("POST", itemPath, `{"delta":61,"reason":"purchase"}`, 204, "", nil)
+	single.Lines[0].Quantity = 1
+	var last gen.Job
+	for range 101 {
+		last = save(create(single), "confirmed", nil)
+	}
+	extra := create(single)
+	firstPage := warn(extra, nil)
+	item := firstPage.Availability[0]
+	if item.NextCursor == nil || len(item.Issues) != 1 || len(item.Issues[0].Jobs) != 100 {
+		t.Fatal("expected bounded first page")
+	}
+	extraPath := jobs + "/" + extra.Id.String()
+	var continuation gen.Review
+	request("POST", extraPath+"/preview?cursor="+url.QueryEscape(*item.NextCursor), encode(firstPage.Plan), 200, "", &continuation)
+	more := continuation.Availability[0]
+	if more.NextCursor != nil || len(more.Issues) != 1 || len(more.Issues[0].Jobs) != 1 || more.Issues[0].Jobs[0].Id != last.Id || *continuation.Digest != *firstPage.Digest {
+		t.Fatal("missing continuation")
+	}
+	last.Review.Plan.Name = "Renamed"
+	save(last, "confirmed", nil)
+	retry = gen.Submission{Plan: firstPage.Plan, AcknowledgeDigest: firstPage.Digest}
+	var stale gen.Problem
+	request("PATCH", extraPath, encode(retry), 409, "reservation_conflict", &stale)
+	retry.AcknowledgeDigest = stale.Review.Digest
+	request("PATCH", extraPath, encode(retry), 200, "", nil)
+	var impactPage gen.Figures
+	request("POST", itemPath, `{"delta":-1,"reason":"loss","impact_from":"2103-01-01"}`, 200, "", &impactPage)
+	cursor := impactPage.Items[0].NextCursor
+	if cursor == nil || len(impactPage.Items[0].Issues[0].Jobs) != 100 {
+		t.Fatal("missing impact page")
+	}
+	period := gen.Period{Products: []uuid.UUID{single.Lines[0].ProductId}, FirstDay: single.FirstDay, LastDay: "9999-12-31"}
+	var rest gen.Figures
+	request("POST", root+"/availability?cursor="+url.QueryEscape(*cursor), encode(period), 200, "", &rest)
+	if rest.Items[0].NextCursor != nil || len(rest.Items[0].Issues[0].Jobs) != 2 || rest.Items[0].Free != -2 {
+		t.Fatal("incomplete stock impact")
+	}
+	maxPlan := gen.Plan{Name: "Full equipment plan", State: "draft", FirstDay: "2104-01-01", LastDay: "2104-01-01"}
+	for i := range 100 {
+		var item gen.Product
+		request("POST", products, encode(map[string]string{"name": "Case " + strconv.Itoa(i), "tracking": "unit"}), 200, "", &item)
+		unitsPath := products + "/" + item.Id.String() + "/units"
+		request("POST", unitsPath, `{"quantity":100}`, 204, "", nil)
+		var allUnits gen.UnitPage
+		request("GET", unitsPath+"?limit=100", "", 200, "", &allUnits)
+		if len(allUnits.Items) != 100 {
+			t.Fatalf("got %d units for line %d, want 100", len(allUnits.Items), i)
+		}
+		line := gen.PackingLine{Packed: new(false), ProductId: item.Id, Quantity: 100}
+		for _, unit := range allUnits.Items {
+			line.Picks = append(line.Picks, unit.Id)
+		}
+		maxPlan.Lines = append(maxPlan.Lines, line)
+	}
+	maxJob := create(maxPlan)
+	maxPath := jobs + "/" + maxJob.Id.String()
+	maxEdit := gen.Submission{Plan: maxJob.Review.Plan}
+	request("POST", maxPath+"/preview", encode(maxEdit.Plan), 200, "", nil)
+	request("PATCH", maxPath, encode(maxEdit), 200, "", &maxJob)
+	maxEdit.Plan = maxJob.Review.Plan
+	request("POST", jobs, pad(encode(maxPlan), (512<<10)+1), 400, "invalid_request", nil)
+	request("POST", maxPath+"/preview", pad(encode(maxEdit.Plan), (512<<10)+1), 400, "invalid_request", nil)
+	request("PATCH", maxPath, pad(encode(maxEdit), (512<<10)+1), 400, "invalid_request", nil)
 	cfg.Allowed[0] = "removed@example.org"
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 	cfg.Allowed[0] = "crew@example.org"
