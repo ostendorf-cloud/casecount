@@ -6,6 +6,7 @@ usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
 const {
+  businessId,
   firstDay,
   lastDay,
   figure,
@@ -120,6 +121,14 @@ async function record() {
             }}</UiButton>
           </header>
           <p>{{ unit.note }}</p>
+          <UnitMoves
+            v-if="businessId"
+            :key="businessId"
+            :business="businessId"
+            :unit="unit.id"
+            :can-edit="data.canEdit"
+            @changed="refetch()"
+          />
           <form v-if="data.canEdit && selected && selected.id === unit.id" @submit.prevent="updateUnit">
             <label>{{ t('serial') }}<input v-model="selected.serial_number" maxlength="120" /></label>
             <label

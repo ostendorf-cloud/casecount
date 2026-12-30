@@ -30,9 +30,15 @@ func TestMembershipMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	migrate := func(down bool) {
+	migrate := func() {
 		t.Helper()
-		if err := db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", down); err != nil {
+		if err := db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rollback := func() {
+		t.Helper()
+		if _, err := previous.DownTo(ctx, 20261229192000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +62,7 @@ func TestMembershipMigration(t *testing.T) {
  INSERT INTO products(business_id,name,tracking,manufacturer,category,description) SELECT id,'Cable','count','','','' FROM businesses;
  INSERT INTO stock_changes(business_id,product_id,created_by,delta,reason,note)
  SELECT p.business_id,p.id,u.id,5,'purchase','Batch' FROM products p CROSS JOIN users u WHERE u.name='Author'`)
-	migrate(false)
+	migrate()
 	check("SELECT count(*)=2 AND bool_and(m.role=CASE WHEN u.name='Crew' THEN 'owner' ELSE 'warehouse' END) FROM business_members m JOIN users u ON u.id=m.user_id")
 	check("SELECT owner_initialized AND pending_owner IS NULL FROM businesses")
 	check("SELECT u.name='Author' AND s.delta=5 FROM stock_changes s JOIN users u ON u.id=s.created_by")
@@ -70,8 +76,8 @@ func TestMembershipMigration(t *testing.T) {
 		return out
 	}
 	before := snapshot()
-	migrate(true)
-	migrate(false)
+	rollback()
+	migrate()
 	if !bytes.Equal(before, snapshot()) {
 		t.Fatal("schema, grants or data changed on round trip")
 	}
@@ -80,10 +86,10 @@ func TestMembershipMigration(t *testing.T) {
  UPDATE business_members SET role='office';
  UPDATE businesses SET owner_initialized=true,pending_owner='owner@example.org'`)
 	check("SELECT created_by IS NULL FROM stock_changes")
-	migrate(true)
+	rollback()
 	check("SELECT u.email='' AND u.name='Anonymous' FROM stock_changes s JOIN users u ON s.created_by=u.id")
 	check("SELECT NOT has_schema_privilege('casecount_app','membership_saved','USAGE') AND NOT has_schema_privilege('casecount_accounts','membership_saved','USAGE')")
-	migrate(false)
+	migrate()
 	check("SELECT created_by IS NULL AND delta=5 AND note='Batch' FROM stock_changes")
 	check("SELECT owner_initialized AND pending_owner='owner@example.org' FROM businesses")
 	check("SELECT role='office' FROM business_members")

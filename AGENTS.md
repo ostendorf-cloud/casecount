@@ -4,7 +4,7 @@ The skills apply and are not repeated here.
 
 Ask the user by the skill `ask-user`: through the question tool, not as text at the end of a message. A run without a person returns the question and does not guess.
 
-Casecount tracks equipment and plans jobs for event crews. Confirmed jobs reserve quantities for inclusive calendar days. Picks and packed marks add no reservations. `CONCEPT.md` says what it does and what it leaves out.
+Casecount tracks equipment and plans jobs for event crews. Confirmed jobs reserve quantities for inclusive calendar days. Picks and packed marks add no reservations. `CONCEPT.md` defines the scope.
 
 ## Commands
 
@@ -29,6 +29,7 @@ A feature covers the OpenAPI contract and both generated clients, Go server, dat
 - The migration role owns the tables. The API and accounts-go have separate serving roles.
 - The browser uses its own origin. Keep the stub confined to development and tests.
 - See [the stock decision](decisions/0001-stock-is-units-or-counted-changes.md) before changing quantities or adding reservations.
+- [Movements](decisions/0002-derive-whereabouts-from-movements.md) track numbered units only. Lock business before jobs and products.
 
 ## Deployment
 

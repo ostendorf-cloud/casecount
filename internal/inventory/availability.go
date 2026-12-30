@@ -81,6 +81,23 @@ func Digest(ctx context.Context, tx *q.Queries, b, id uuid.UUID, review gen.Revi
 			return "", err
 		}
 	}
+	physical := q.PhysicalInputsParams{BusinessID: b, Excluded: id}
+	for _, a := range review.Availability {
+		physical.Ids = append(physical.Ids, a.ProductId)
+	}
+	for {
+		rows, err := tx.PhysicalInputs(ctx, physical)
+		if err != nil {
+			return "", err
+		}
+		if err = enc.Encode(rows); err != nil {
+			return "", err
+		}
+		if len(rows) < 500 {
+			break
+		}
+		physical.ID = rows[len(rows)-1].ID
+	}
 	for len(args.Ids) > 0 {
 		rows, err := tx.Reservations(ctx, args)
 		if err != nil {

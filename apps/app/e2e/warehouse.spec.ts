@@ -317,6 +317,10 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.goto(base + '/' + locale + '/sign-in')
     await page.getByRole('link', { name: /Crew ID/ }).click()
     await expect(button('add')).toBeVisible()
+    await page.getByText(labels.locations, { exact: true }).click()
+    await page.getByLabel(labels.locationName).fill('Team shelf ' + locale)
+    await button('addLocation').click()
+    await expect(page.getByText('Team shelf ' + locale, { exact: true })).toBeVisible()
     await page.goto(base + '/' + locale + '/account')
     await page.getByLabel(labels.email).fill(id + '@example.org')
     const response = page.waitForResponse(
@@ -357,6 +361,9 @@ for (const locale of ['en-US', 'de-DE'] as const) {
       await button('accept').click()
       await expect(page.getByRole('heading', { name: labels.equipment, exact: true })).toBeVisible()
       await expect(button('add')).toHaveCount(0)
+      await page.getByText(labels.locations, { exact: true }).click()
+      await expect(page.getByText('Team shelf ' + locale, { exact: true })).toBeVisible()
+      await expect(button('addLocation')).toHaveCount(0)
       await capture(page, locale, 'equipment')
       await page.goto(base + '/' + locale + '/jobs')
       await expect(page.getByRole('heading', { name: labels.jobs, exact: true })).toBeVisible()
@@ -423,3 +430,292 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     },
   )
 }
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test('return a case on a phone ' + locale, { tag: '@movement' }, async ({ page }) => {
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    const label = (key: string) => page.getByLabel(labels[key], { exact: true })
+    const pictures = async (name: string) => {
+      if (!process.env.CASECOUNT_PICTURES || locale !== 'en-US') return
+      for (const width of [390, 1280, 1920, 2560]) {
+        await page.setViewportSize({ width, height: 900 })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.screenshot({
+          path: process.env.CASECOUNT_PICTURES + '/' + name + '-' + width + '.png',
+          fullPage: true,
+        })
+      }
+      await page.setViewportSize({ width: 390, height: 900 })
+    }
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto(process.env.CASECOUNT_TEST_URL + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByText(labels.locations, { exact: true }).click()
+    await label('locationName').fill('Studio ' + locale)
+    await button('addLocation').click()
+    await expect(page.getByText('Studio ' + locale, { exact: true })).toBeVisible()
+    await pictures('locations')
+    const product = 'Stage kit ' + locale
+    await button('add').click()
+    await label('name').fill(product)
+    await button('save').click()
+    await label('quantity').fill('2')
+    await button('units').click()
+    const details = page.locator('article details')
+    await details.first().locator('summary').click()
+    await button('makeCase').click()
+    await expect(details.first().getByText(labels.case, { exact: true })).toBeVisible()
+    await details.first().locator('summary').click()
+    await details.last().locator('summary').click()
+    await details.last().getByRole('combobox').first().selectOption('pack')
+    const destination = details.last().getByRole('combobox').last()
+    await destination.selectOption(
+      (await destination
+        .locator('option')
+        .filter({ hasText: product })
+        .first()
+        .getAttribute('value')) as string,
+    )
+    await button('move_pack').click()
+    await expect(details.last().locator('li')).toHaveCount(1)
+    await pictures('contents')
+    await page.getByRole('link', { name: '← ' + labels.back }).click()
+    const reopen = page.getByRole('link', { name: product, exact: true })
+    await expect(reopen).toBeVisible()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/v1/me',
+      async (route) => {
+        await gate
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    const refreshingMembership = page.waitForRequest('**/v1/me')
+    await reopen.click()
+    await refreshingMembership
+    try {
+      await expect(page.getByRole('article')).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await expect(page.getByRole('article').first()).toBeVisible()
+    await details.last().locator('summary').click()
+    await expect(details.last().locator('li')).toHaveCount(1)
+    await page.getByRole('link', { name: labels.jobs, exact: true }).click()
+    await label('name').fill('Festival ' + locale)
+    await button('newJob').click()
+    await page.getByText(labels.addLine, { exact: true }).click()
+    await page.getByRole('button', { name: product, exact: true }).click()
+    await button('confirm').click()
+    await page.getByText(labels.handover, { exact: true }).click()
+    const panel = page.locator('details').filter({ hasText: labels.handover })
+    const choices = panel.locator('.choices input')
+    await label('quantity').fill('2')
+    await panel.locator('.choices label').filter({ hasText: product }).first().click()
+    await expect(panel.getByText(labels.extra, { exact: true })).toBeVisible()
+    await label('quantity').fill('1')
+    await label('reviewMove').check()
+    await expect(button('move_checkout')).toBeEnabled()
+    await pictures('checkout')
+    let sent = ''
+    await page.route(
+      '**/movements',
+      async (route) => {
+        sent = route.request().postDataJSON().client_id
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await button('move_checkout').click()
+    await expect(panel.getByRole('alert')).toBeVisible()
+    const retry = page.waitForRequest('**/movements')
+    await button('move_checkout').click()
+    expect((await retry).postDataJSON().client_id).toBe(sent)
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '2'))).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await panel.getByRole('combobox').last().selectOption('missing')
+    await expect(button('move_return')).toBeEnabled()
+    await pictures('return')
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '1'))).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await label('note').fill('Local edit')
+    const second = await page.context().newPage()
+    await second.goto(page.url())
+    await second.getByLabel(labels.note, { exact: true }).fill('Another crew')
+    await second.getByRole('button', { name: labels.save, exact: true }).click()
+    await expect(second.getByText(labels.saved, { exact: true })).toBeVisible()
+    await second.close()
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stale_move)).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '0'))).toBeVisible()
+    await expect(label('note')).toHaveValue('Local edit')
+  })
+}
+
+test(
+  'review only the selected case and refresh oversized contents on conflict',
+  { tag: '@movement' },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto(process.env.CASECOUNT_TEST_URL + '/en-US/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: 'Add equipment' }).click()
+    await page.getByLabel('Name', { exact: true }).fill('Tour case')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByLabel('Quantity', { exact: true }).fill('1')
+    await page.getByRole('button', { name: 'Add units' }).click()
+    const toggle = page.getByText('Location and history', { exact: true })
+    let size = 1
+    let requests = 0
+    let root = ''
+    await page.route('**/positions?*', async (route) => {
+      const params = new URL(route.request().url()).searchParams
+      root ||= params.get('root') || ''
+      expect(root).toBeTruthy()
+      expect(params.get('root')).toBe(root)
+      requests++
+      const id = (n: number) => (n ? '019b72cd-bdce-7541-8069-' + String(n).padStart(12, '0') : root)
+      const start = Number(params.get('cursor')?.slice(-12) ?? -1) + 1
+      const end = Math.min(size, start + Number(params.get('limit')))
+      const items = Array.from({ length: end - start }, (_, i) => {
+        const n = start + i
+        return {
+          id: id(n),
+          name: 'Tour case',
+          number: n + 1,
+          kind: 'case',
+          state: 'ready',
+          version: '1:ready:case',
+          destination: 'warehouse',
+          parent_id: n ? id(n - 1) : undefined,
+          parents: Array.from({ length: n }, (_, j) => id(n - 1 - j)),
+        }
+      })
+      await route.fulfill({ json: { items, next_cursor: end < size ? id(end - 1) : undefined } })
+    })
+    await toggle.click()
+    await expect(page.getByText('Selected units including contents · 1', { exact: true })).toBeVisible()
+    expect(requests).toBe(1)
+    await page.getByRole('combobox').first().selectOption('service')
+    await page.route('**/movements', async (route) => {
+      size = 20000
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        json: { status: 409, code: 'stale_move', detail: 'stale move' },
+      })
+    })
+    await page.getByRole('button', { name: 'Send to service' }).click()
+    await expect(page.getByText(/Equipment or job changed/)).toBeVisible()
+    await expect(page.getByText(/Select up to 100 units/)).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('button', { name: 'Send to service' })).toBeDisabled()
+    expect(requests).toBeLessThanOrEqual(12)
+    await toggle.click()
+    size = 1000
+    await toggle.click()
+    await expect(page.getByText('Selected units including contents · 1000', { exact: true })).toBeVisible({
+      timeout: 10000,
+    })
+    await expect(page.getByText(/Tour case · Unit 1000/).last()).toBeVisible()
+    expect((await page.locator('body').innerText()).length).toBeLessThan(100000)
+  },
+)
+
+async function warehouseFixture(page: import('@playwright/test').Page) {
+  const base = process.env.CASECOUNT_TEST_URL!
+  await page.goto(base + '/en-US/sign-in')
+  await page.getByRole('link', { name: /Crew ID/ }).click()
+  await expect(page.getByRole('button', { name: 'Add equipment' })).toBeVisible()
+  const me = await (await page.request.get(base + '/v1/me')).json()
+  const url = base + '/v1/businesses/' + me.businesses[0].id
+  const csrf = (await page.context().cookies()).find((c) => c.name === '__Host-csrf')
+  expect(csrf).toBeDefined()
+  const headers = { Origin: base, 'X-CSRF-Token': csrf!.value }
+  async function write(path: string, data: object, method = 'POST') {
+    const response = await page.request.fetch(url + path, { method, headers, data })
+    if (response.status() === 204) return
+    expect(response.status(), await response.text()).toBe(200)
+    return response.json()
+  }
+  const day = new Date().toISOString().slice(0, 10)
+  async function line(name: string, quantity: number) {
+    const { id } = await write('/products', { name, tracking: 'unit' })
+    const path = '/products/' + id + '/units'
+    await write(path, { quantity, impact_from: day })
+    const { items } = await (await page.request.get(url + path + '?limit=100')).json()
+    return {
+      product_id: id,
+      quantity,
+      packed: false,
+      picks: items.map((u: { id: string }) => u.id) as string[],
+    }
+  }
+  return { base, write, line, day, url }
+}
+
+test(
+  'check out 101 saved picks in two batches without changing the plan',
+  { tag: '@movement' },
+  async ({ page }) => {
+    const { base, write, line, day } = await warehouseFixture(page)
+    const lines = [await line('Stage lights', 100), await line('Lighting desk', 1)]
+    const { id, review } = await write('/jobs', {
+      name: 'Light show',
+      first_day: day,
+      last_day: day,
+      state: 'draft',
+      lines,
+    })
+    await write('/jobs/' + id, { plan: { ...review.plan, state: 'confirmed' } }, 'PATCH')
+    await page.goto(base + '/en-US/jobs/' + id)
+    await page.getByText('Equipment handover', { exact: true }).click()
+    const panel = page.locator('details').filter({ hasText: 'Equipment handover' })
+    for (const [batch, total] of [
+      [100, 100],
+      [1, 101],
+    ] as const) {
+      await expect(panel.locator('.choices input:checked')).toHaveCount(batch, { timeout: 10000 })
+      await panel.getByRole('button', { name: 'Check out', exact: true }).click()
+      await expect(panel.getByText('Outstanding units · ' + total, { exact: true })).toBeVisible({
+        timeout: 10000,
+      })
+    }
+  },
+)
+
+test('identify a newer parent case after ten older children', { tag: '@movement' }, async ({ page }) => {
+  const { base, write, line, url } = await warehouseFixture(page)
+  const children = await line('Microphones', 10)
+  const parent = (await line('Microphone case', 1)).picks[0]!
+  await write('/containers', { unit_id: parent, kind: 'case' })
+  let number = 0
+  const expected = []
+  for (const root of [...children.picks, parent]) {
+    const { items } = await (await page.request.get(url + '/positions?root=' + root)).json()
+    if (root === parent) number = items[0].number
+    expected.push({ id: root, version: items[0].version })
+  }
+  await write('/movements', {
+    client_id: crypto.randomUUID(),
+    action: 'pack',
+    units: children.picks,
+    container_id: parent,
+    expected,
+  })
+  await page.goto(base + '/en-US/equipment/' + children.product_id)
+  const details = page.locator('article details').first()
+  await details.locator('summary').click()
+  await expect(details.locator('p').filter({ hasText: 'Microphone case · Unit ' + number })).toBeVisible()
+})

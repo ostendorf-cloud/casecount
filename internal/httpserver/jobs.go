@@ -46,7 +46,7 @@ func (s server) PreviewJob(w http.ResponseWriter, r *http.Request, b, id uuid.UU
 
 var acknowledgmentDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
+var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective|service|out|missing|overdue)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
 
 func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uuid.UUID, preview bool, cursor string) {
 	if cursor != "" && !conflictCursor.MatchString(cursor) {
@@ -125,6 +125,15 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		}
 		if old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
 			return nil, errInvalid
+		}
+		if key != nil && changes.NeedsReview() {
+			out, e := tx.Outstanding(ctx, q.OutstandingParams{BusinessID: b, JobID: key})
+			if e != nil {
+				return nil, e
+			}
+			if len(out) > 0 {
+				return nil, inventory.ErrOutstanding
+			}
 		}
 		var ids []uuid.UUID
 		for _, l := range slices.Concat(old.Lines, p.Lines) {

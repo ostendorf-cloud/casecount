@@ -33,6 +33,9 @@ func Add(ctx context.Context, tx *q.Queries, b, id uuid.UUID, n int32) error {
 	if n < 1 || n > 100 {
 		return ErrQuantity
 	}
+	if _, e := tx.LockWarehouse(ctx, b); e != nil {
+		return e
+	}
 	if e := Lock(ctx, tx, b, id, "unit"); e != nil {
 		return e
 	}

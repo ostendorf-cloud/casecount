@@ -1418,6 +1418,174 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Period'
+  /v1/businesses/{business_id}/locations:
+    get:
+      operationId: "listLocations"
+      summary: "List warehouse locations"
+      description: "List warehouse locations for the current business member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "cursor", "in": "query", "schema": {"type": "string", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Continue after this identifier.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "example": 50}, "description": "Maximum page size.", "example": 50}]
+      responses:
+        '200':
+          description: "List warehouse locations"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/LocationPage"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+    post:
+      operationId: "createLocation"
+      summary: "Name a warehouse location"
+      description: "Name a warehouse location as an owner or warehouse member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
+      responses:
+        '200':
+          description: "Name a warehouse location"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Location"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+      security: [{"session": [], "csrf": []}]
+      requestBody:
+        required: true
+        description: "Name a warehouse location."
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/LocationInput"}
+  /v1/businesses/{business_id}/containers:
+    get:
+      operationId: "listContainers"
+      summary: "List cases and racks"
+      description: "List cases and racks for the current business member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "cursor", "in": "query", "schema": {"type": "string", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Continue after this identifier.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "example": 50}, "description": "Maximum page size.", "example": 50}]
+      responses:
+        '200':
+          description: "List cases and racks"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ContainerPage"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+    post:
+      operationId: "designateContainer"
+      summary: "Designate a numbered case or rack"
+      description: "Designate a numbered case or rack as an owner or warehouse member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
+      responses:
+        '200':
+          description: "Designate a numbered case or rack"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Container"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+      security: [{"session": [], "csrf": []}]
+      requestBody:
+        required: true
+        description: "Designate a numbered case or rack."
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/Container"}
+  /v1/businesses/{business_id}/positions:
+    get:
+      operationId: "positions"
+      summary: "Browse unit whereabouts and contents"
+      description: "Browse unit whereabouts and contents for the current business member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "cursor", "in": "query", "schema": {"type": "string", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Continue after this identifier.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "example": 50}, "description": "Maximum page size.", "example": 50}, {"name": "root", "in": "query", "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Include only this unit and its descendants.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
+      responses:
+        '200':
+          description: "Browse unit whereabouts and contents"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PositionPage"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+  /v1/businesses/{business_id}/jobs/{job_id}/handover:
+    get:
+      operationId: "handover"
+      summary: "List outstanding and missing units"
+      description: "List outstanding and missing units for the current business member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "job_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the job.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "cursor", "in": "query", "schema": {"type": "string", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Continue after this identifier.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "example": 50}, "description": "Maximum page size.", "example": 50}]
+      responses:
+        '200':
+          description: "List outstanding and missing units"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/PositionPage"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+  /v1/businesses/{business_id}/units/{unit_id}/history:
+    get:
+      operationId: "history"
+      summary: "Read a unit history in acceptance order"
+      description: "Read a unit history in acceptance order for the current business member."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "unit_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the unit.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "cursor", "in": "query", "schema": {"type": "string", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Continue after this identifier.", "example": "019b72cd-bdce-7541-8069-78490982a211"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "example": 50}, "description": "Maximum page size.", "example": 50}]
+      responses:
+        '200':
+          description: "Read a unit history in acceptance order"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/EventPage"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+  /v1/businesses/{business_id}/movements:
+    post:
+      operationId: "moveUnits"
+      summary: "Record an atomic movement"
+      description: "Record or replay an atomic movement as an owner or warehouse member. Use a new client UUID for each intent. Replay the same JSON for the original receipt. HTTP 409 reused_id means different input. For stale_move refresh positions and the job before reviewing again. Checkout and return require the confirmed job ID and version. Include a job for loss of outstanding units. Pack requires a container, place requires a location. Return, restore and unpack accept an optional location. Selections expand to entire subtrees once."
+      tags: ["Inventory"]
+      parameters: [{"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "description": "Identifier of the business.", "example": "019b72cd-bdce-7541-8069-78490982a211"}]
+      responses:
+        '200':
+          description: "Record an atomic movement"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Receipt"}
+        default:
+          description: "Request refused"
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+        '409':
+          description: "Refresh positions and job for stale_move or invalid_move. Use a fresh ID for changed input after reused_id."
+          content:
+            application/problem+json:
+              schema: {"$ref": "#/components/schemas/Problem"}
+      security: [{"session": [], "csrf": []}]
+      requestBody:
+        required: true
+        description: "Record an atomic movement."
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/Move"}
 components:
   securitySchemes:
     session:
@@ -1510,6 +1678,109 @@ components:
       enum: [owner, office, warehouse, read_only]
       example: owner
       description: Permissions within one business.
+    LocationInput:
+      type: "object"
+      required: ["name"]
+      properties:
+        name: {"type": "string", "example": "Shelf", "maxLength": 120}
+    Location:
+      type: "object"
+      required: ["id", "name"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        name: {"type": "string", "example": "Shelf"}
+    Container:
+      type: "object"
+      required: ["unit_id", "kind"]
+      properties:
+        unit_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        kind: {"type": "string", "example": "rack", "enum": ["case", "rack"]}
+    Receipt:
+      type: "object"
+      required: ["id"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+    Position:
+      type: "object"
+      required: ["id", "product_id", "name", "number", "state", "kind", "parents", "version", "revision", "destination", "parent_id", "job_id", "location_id", "outcome"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        product_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        name: {"type": "string", "example": "Mixer"}
+        number: {"type": "integer", "format": "int64", "example": 1}
+        state: {"type": "string", "example": "ready"}
+        kind: {"type": "string", "example": "rack"}
+        parents: {"type": "array", "items": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}}
+        version: {"type": "string", "example": "1:ready:rack"}
+        revision: {"type": "integer", "format": "int64", "example": 1}
+        destination: {"type": "string", "example": "warehouse"}
+        parent_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        job_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        location_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        outcome: {"type": "string", "example": "none"}
+    Event:
+      type: "object"
+      required: ["id", "action", "created_at", "revision", "destination", "parent_id", "job_id", "location_id", "outcome"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        action: {"type": "string", "example": "place"}
+        created_at: {"type": "string", "example": "2026-12-30T00:00:00Z", "format": "date-time"}
+        revision: {"type": "integer", "format": "int64", "example": 1}
+        destination: {"type": "string", "example": "warehouse"}
+        parent_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        job_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        location_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211", "nullable": true}
+        outcome: {"type": "string", "example": "none"}
+    Expectation:
+      type: "object"
+      required: ["id", "version"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        version: {"type": "string", "example": "1:ready:rack"}
+    Exception:
+      type: "object"
+      required: ["id", "outcome"]
+      properties:
+        id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        outcome: {"type": "string", "example": "missing", "enum": ["missing", "defective"]}
+    Move:
+      type: "object"
+      required: ["client_id", "action", "units", "expected"]
+      properties:
+        client_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        action: {"type": "string", "example": "place", "enum": ["place", "pack", "unpack", "checkout", "return", "service", "restore", "sold", "lost"]}
+        units: {"type": "array", "items": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "minItems": 1, "maxItems": 100}
+        expected: {"type": "array", "items": {"$ref": "#/components/schemas/Expectation"}, "minItems": 1, "maxItems": 1001, "description": "One version per selected unit, descendant and target container."}
+        location_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        container_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        job_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+        job_version: {"type": "string", "example": "2026-12-30T00:00:00Z"}
+        extras: {"type": "array", "items": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "maxItems": 1000, "description": "Acknowledge every unit beyond the remaining reservation, allocating capacity by ascending unit UUID."}
+        exceptions: {"type": "array", "items": {"$ref": "#/components/schemas/Exception"}, "maxItems": 1000}
+    LocationPage:
+      type: "object"
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/Location"}}
+        next_cursor: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+    ContainerPage:
+      type: "object"
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/Container"}}
+        next_cursor: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+    PositionPage:
+      type: "object"
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/Position"}}
+        next_cursor: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+    EventPage:
+      type: "object"
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/Event"}}
+        next_cursor: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
     Business:
       type: object
       additionalProperties: false
@@ -1969,6 +2240,10 @@ components:
           type: string
           enum:
           - shortage
+          - service
+          - missing
+          - out
+          - overdue
           - duplicate
           - defective
           - retired
@@ -2170,6 +2445,10 @@ components:
             - reservation_conflict
             - last_owner
             - stale_job
+            - stale_move
+            - reused_id
+            - outstanding
+            - invalid_move
             - invalid_pick
           example: invalid_request
         detail:

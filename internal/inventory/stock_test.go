@@ -2,15 +2,19 @@
 package inventory_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/ostendorf-cloud/casecount/internal/api/gen"
 	"github.com/ostendorf-cloud/casecount/internal/db"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/casecount/internal/inventory"
 	"testing"
+	"time"
 )
 
 func TestWarehouse(t *testing.T) {
@@ -89,7 +93,40 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	for range 2 {
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	}
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
+ INSERT INTO movement_units(business_id,movement_id,unit_id,job_id,destination,outcome,revision)
+ SELECT $1,m.id,p.unit_id,$3,'out','none',1 FROM m,packing_picks p`, b, user, job)
+	must(e)
+	snapshot := func() string {
+		var result string
+		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
+		return result
+	}
+	for _, actor := range []*uuid.UUID{nil, &b} {
+		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
+			if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
+				return e
+			}
+			_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
+			return e
+		})
+		var pg *pgconn.PgError
+		if !errors.As(e, &pg) || pg.Code != "42501" {
+			t.Fatalf("expected movement author policy refusal, got %v", e)
+		}
+	}
+	before := snapshot()
+	for range 4 {
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	}
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	if snapshot() != before {
+		t.Fatal("movement rollback changed data or constraints")
+	}
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
 	must(run(func(tx *q.Queries) error {
 		lines, e := tx.Lines(ctx, q.LinesParams{BusinessID: b, JobID: job})
@@ -137,13 +174,15 @@ func TestWarehouse(t *testing.T) {
 	var unsafe bool
 	must(c.Owner.QueryRow(ctx, `SELECT has_table_privilege('casecount_app','jobs','DELETE')
  OR EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
- AND relname IN ('jobs','packing_lines','packing_picks')
+ AND relname IN ('jobs','packing_lines','packing_picks','movements','movement_units','locations','containers')
  AND (has_table_privilege('casecount_accounts',oid,'SELECT,INSERT,UPDATE,DELETE')
  OR relowner<>current_user::regrole))`).Scan(&unsafe))
 	if unsafe {
 		t.Fatal("unexpected planning privileges")
 	}
 	for _, test := range []struct{ stmt, code string }{
+		{"UPDATE movement_units SET job_id=NULL", "23514"},
+		{"UPDATE movement_units SET revision=0", "23514"},
 		{"UPDATE jobs SET name='  '", "23514"},
 		{"UPDATE jobs SET last_day=first_day-1", "23514"},
 		{"UPDATE jobs SET state='unknown'", "23514"},
@@ -167,7 +206,7 @@ func TestWarehouse(t *testing.T) {
 			return e
 		}
 		for stmt, want := range map[string]int64{
-			"SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
+			"SELECT id FROM movements": 0, "SELECT unit_id FROM last_moves": 0, "SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
 			"SELECT id FROM users":             1,
 			"SELECT id FROM businesses":        1,
 			"SELECT id FROM business_members":  1,
@@ -203,7 +242,7 @@ func TestWarehouse(t *testing.T) {
 		{"INSERT INTO products(business_id,name,tracking,manufacturer,category,description) VALUES($1,'Mixer','unit','','','')", []any{b}},
 		{"INSERT INTO units(business_id,product_id,number) VALUES($1,$2,123)", []any{b, u}},
 		{"INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,1,'purchase','',$3)", []any{b, p, other}},
-		{"UPDATE stock_changes SET delta=1", nil},
+		{"DELETE FROM movements", nil}, {"UPDATE movement_units SET revision=2", nil}, {"UPDATE stock_changes SET delta=1", nil},
 		{"UPDATE users SET name='Other'", nil},
 	} {
 		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
@@ -218,4 +257,151 @@ func TestWarehouse(t *testing.T) {
 			t.Fatalf("expected access refusal for %s, got %v", test.stmt, e)
 		}
 	}
+
+	_, e = c.Owner.Exec(ctx, `WITH company AS (SELECT id FROM businesses WHERE name='Other'),
+ product AS (INSERT INTO products(business_id,name,tracking,manufacturer,category,description)
+ SELECT id,'Case','unit','','','' FROM company RETURNING business_id,id),
+ unit AS (INSERT INTO units(business_id,product_id,number) SELECT business_id,id,1 FROM product RETURNING business_id,id),
+ shelf AS (INSERT INTO locations(business_id,name) SELECT id,'Shelf' FROM company),
+ booking AS (INSERT INTO jobs(business_id,name,first_day,last_day) SELECT id,'Tour',CURRENT_DATE,CURRENT_DATE FROM company),
+ move AS (INSERT INTO movements(business_id,client_id,request,created_by,action) SELECT id,uuidv7(),'{}',$1,'place' FROM company)
+ INSERT INTO containers(business_id,unit_id,kind) SELECT business_id,id,'case' FROM unit`, other)
+	must(e)
+	for _, stmt := range []string{
+		"UPDATE movement_units SET unit_id=(SELECT id FROM units WHERE business_id<>$1)",
+		"UPDATE movement_units SET parent_id=(SELECT unit_id FROM containers WHERE business_id<>$1)",
+		"UPDATE movement_units SET job_id=(SELECT id FROM jobs WHERE business_id<>$1)",
+		"UPDATE movement_units SET movement_id=(SELECT id FROM movements WHERE business_id<>$1)",
+		"UPDATE movement_units SET destination='warehouse',job_id=NULL,location_id=(SELECT id FROM locations) WHERE business_id=$1",
+		"INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'rack' FROM units WHERE business_id<>$1",
+	} {
+		_, err := c.Owner.Exec(ctx, stmt, b)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "23503" {
+			t.Fatalf("%s expected cross-business foreign key refusal, got %v", stmt, err)
+		}
+	}
+}
+
+func nestedCases(t *testing.T, size int, run func(context.Context, *q.Queries, uuid.UUID, uuid.UUID) error) {
+	t.Helper()
+	c := dbtest.New(t)
+	ctx := t.Context()
+	user := uuid.New()
+	if _, err := c.Owner.Exec(ctx, "SELECT admit($1,$2,$3)", user, "team@example.org", "Demo"); err != nil {
+		t.Fatal(err)
+	}
+	var b uuid.UUID
+	if err := c.Owner.QueryRow(ctx, "SELECT id FROM businesses").Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Owner.Exec(ctx, `WITH product AS (
+ INSERT INTO products(business_id,name,tracking,manufacturer,category,description)
+ VALUES($1,'Case','unit','','','') RETURNING id),
+ cases AS (INSERT INTO units(business_id,product_id,number)
+ SELECT $1,id,n FROM product,generate_series(1,$2::integer) n RETURNING id)
+ INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'case' FROM cases`, b, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Owner.Exec(ctx, `WITH move AS (
+ INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'pack') RETURNING id)
+ INSERT INTO movement_units(business_id,movement_id,unit_id,parent_id,destination,outcome,revision)
+ SELECT $1,m.id,u.id,lag(u.id) OVER (PARTITION BY u.number=$3 AND $3>1000 ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.InUserTx(ctx, c.App, user, func(tx *q.Queries) error {
+		return run(ctx, tx, b, user)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMoveDeepCases(t *testing.T) {
+	nestedCases(t, 20000, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 20000})
+		if err != nil {
+			return err
+		}
+		if len(units) != 20000 {
+			return errors.New("expected 20000 cases")
+		}
+		deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		m := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}}
+		if _, err = inventory.Move(deadline, tx, b, user, m); !errors.Is(err, inventory.ErrPlan) {
+			return fmt.Errorf("expected size refusal, got %v", err)
+		}
+		leaf, target := units[19999], units[19998]
+		m = gen.Move{Action: "pack", ClientId: uuid.New(), Units: []uuid.UUID{leaf.ID}, ContainerId: &target.ID,
+			Expected: []gen.Expectation{{Id: leaf.ID, Version: leaf.Version}, {Id: target.ID, Version: target.Version}}}
+		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
+			return err
+		}
+		rows, err := inventory.Positions(deadline, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &leaf.ID)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || len(rows[0].Parents) != 19999 || rows[0].Parents[0] != target.ID || rows[0].Parents[19998] != units[0].ID {
+			return errors.New("expected full chain after packing")
+		}
+		return nil
+	})
+}
+
+func TestMoveNestedCases(t *testing.T) {
+	nestedCases(t, 1000, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1000})
+		if err != nil {
+			return err
+		}
+		if len(units) != 1000 {
+			return errors.New("expected 1000 nested cases")
+		}
+		m := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}}
+		for _, u := range units {
+			m.Expected = append(m.Expected, gen.Expectation{Id: u.ID, Version: u.Version})
+		}
+		deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
+			return err
+		}
+		rows, err := inventory.Positions(ctx, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &units[999].ID)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].Destination != "service" || len(rows[0].Parents) != 999 || rows[0].Parents[0] != units[998].ID || rows[0].Parents[998] != units[0].ID {
+			return errors.New("innermost case did not move with its parents")
+		}
+		return nil
+	})
+}
+
+func TestReviewedCaseGrowsPastLimit(t *testing.T) {
+	nestedCases(t, 1001, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1001})
+		if err != nil {
+			return err
+		}
+		if len(units) != 1001 {
+			return errors.New("expected a full subtree and an empty case")
+		}
+		target := units[1000]
+		review := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{target.ID},
+			Expected: []gen.Expectation{{Id: target.ID, Version: target.Version}}}
+		pack := gen.Move{Action: "pack", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}, ContainerId: &target.ID}
+		for _, u := range units {
+			pack.Expected = append(pack.Expected, gen.Expectation{Id: u.ID, Version: u.Version})
+		}
+		if _, err = inventory.Move(ctx, tx, b, user, pack); err != nil {
+			return err
+		}
+		if _, err = inventory.Move(ctx, tx, b, user, review); !errors.Is(err, inventory.ErrStaleMove) {
+			return fmt.Errorf("expected stale review after packing, got %v", err)
+		}
+		return nil
+	})
 }

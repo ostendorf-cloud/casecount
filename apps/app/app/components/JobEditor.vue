@@ -100,7 +100,7 @@ watch(
   { deep: true, flush: 'sync' },
 )
 function reason(e: unknown) {
-  return e instanceof Error && ['invalid_pick', 'stale_job', 'archived'].includes(e.message)
+  return e instanceof Error && ['invalid_pick', 'stale_job', 'archived', 'outstanding'].includes(e.message)
     ? e.message
     : 'failed'
 }
@@ -163,13 +163,21 @@ function toggle(line: Models['PackingLine'], id: string) {
       }}</UiButton>
     </header>
     <p class="paper">{{ plan.first_day }} – {{ plan.last_day }} · {{ plan.place }} {{ plan.note }}</p>
-    <fieldset class="panel no-print" :disabled="busy || !planning">
+    <fieldset class="panel no-print booking" :disabled="busy || !planning">
       <label>{{ t('name') }}<input v-model="plan.name" maxlength="120" required /></label>
       <JobDays v-model:first="plan.first_day" v-model:last="plan.last_day" />
       <label>{{ t('place') }}<input v-model="plan.place" maxlength="120" /></label>
       <label>{{ t('note') }}<textarea v-model="plan.note" maxlength="2000" /></label>
     </fieldset>
     <h2>{{ t('packing') }}</h2>
+    <UnitMoves
+      v-if="plan.state === 'confirmed'"
+      :key="plan.version"
+      :business="business"
+      :job="job"
+      :can-edit="packing"
+      @changed="previewRequest++"
+    />
     <p v-if="!plan.lines.length">{{ t('noLines') }}</p>
     <article v-for="(line, index) in plan.lines" :key="line.product_id">
       <header>
@@ -277,3 +285,14 @@ function toggle(line: Models['PackingLine'], id: string) {
     </section>
   </section>
 </template>
+
+<style scoped>
+.booking {
+  max-width: none;
+}
+@media (min-width: 761px) {
+  .booking {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

@@ -32,7 +32,7 @@ const path = useLocalePath()
       <strong>{{
         issue.kind === 'shortage'
           ? t('shortage', { n: issue.missing })
-          : t('number') + ' ' + issue.number + ' · ' + t(issue.kind)
+          : t('number') + ' ' + issue.number + ' · ' + t(issue.kind === 'out' ? 'checkedOut' : issue.kind)
       }}</strong>
       {{ issue.first_day }} – {{ issue.last_day }}
       <NuxtLink v-for="job in issue.jobs" :key="job.id" :to="path('/jobs/' + job.id)">
