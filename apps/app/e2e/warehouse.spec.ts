@@ -331,6 +331,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.evaluate(() => navigator.clipboard.writeText(''))
     await expect(button('revoke').first()).toBeVisible()
     await capture(page, locale, 'team')
+    await page.goto('about:blank')
     await context.clearCookies()
     await page.request.post(base + '/fixture/' + id)
     try {
