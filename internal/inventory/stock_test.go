@@ -166,7 +166,6 @@ func TestWarehouse(t *testing.T) {
 	for _, test := range []struct{ stmt, code string }{
 		{"UPDATE movement_units SET job_id=NULL", "23514"},
 		{"UPDATE movement_units SET revision=0", "23514"},
-		{"UPDATE movement_units SET unit_id=uuidv7()", "23503"},
 		{"UPDATE jobs SET name='  '", "23514"},
 		{"UPDATE jobs SET last_day=first_day-1", "23514"},
 		{"UPDATE jobs SET state='unknown'", "23514"},
@@ -239,6 +238,30 @@ func TestWarehouse(t *testing.T) {
 		var pg *pgconn.PgError
 		if !errors.As(e, &pg) || pg.Code != "42501" {
 			t.Fatalf("expected access refusal for %s, got %v", test.stmt, e)
+		}
+	}
+
+	_, e = c.Owner.Exec(ctx, `WITH company AS (SELECT id FROM businesses WHERE name='Other'),
+ product AS (INSERT INTO products(business_id,name,tracking,manufacturer,category,description)
+ SELECT id,'Case','unit','','','' FROM company RETURNING business_id,id),
+ unit AS (INSERT INTO units(business_id,product_id,number) SELECT business_id,id,1 FROM product RETURNING business_id,id),
+ shelf AS (INSERT INTO locations(business_id,name) SELECT id,'Shelf' FROM company),
+ booking AS (INSERT INTO jobs(business_id,name,first_day,last_day) SELECT id,'Tour',CURRENT_DATE,CURRENT_DATE FROM company),
+ move AS (INSERT INTO movements(business_id,client_id,request,created_by,action) SELECT id,uuidv7(),'{}',$1,'place' FROM company)
+ INSERT INTO containers(business_id,unit_id,kind) SELECT business_id,id,'case' FROM unit`, other)
+	must(e)
+	for _, stmt := range []string{
+		"UPDATE movement_units SET unit_id=(SELECT id FROM units WHERE business_id<>$1)",
+		"UPDATE movement_units SET parent_id=(SELECT unit_id FROM containers WHERE business_id<>$1)",
+		"UPDATE movement_units SET job_id=(SELECT id FROM jobs WHERE business_id<>$1)",
+		"UPDATE movement_units SET movement_id=(SELECT id FROM movements WHERE business_id<>$1)",
+		"UPDATE movement_units SET destination='warehouse',job_id=NULL,location_id=(SELECT id FROM locations) WHERE business_id=$1",
+		"INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'rack' FROM units WHERE business_id<>$1",
+	} {
+		_, err := c.Owner.Exec(ctx, stmt, b)
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.Code != "23503" {
+			t.Fatalf("%s expected cross-business foreign key refusal, got %v", stmt, err)
 		}
 	}
 }

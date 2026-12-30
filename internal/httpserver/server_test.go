@@ -418,6 +418,18 @@ func TestRouter(t *testing.T) {
 		if initial := positions(box)[0]; initial.Destination != "warehouse" || initial.Revision != 0 {
 			t.Fatal("unexpected initial position")
 		}
+		if len(positions(foreignUnit)) != 0 {
+			t.Fatal("foreign position visible")
+		}
+		request("POST", root+"/containers", encode(gen.Container{UnitId: foreignUnit, Kind: "rack"}), 409, "invalid_move", nil)
+		var foreignLocation uuid.UUID
+		must(t, cluster.Owner.QueryRow(t.Context(), "INSERT INTO locations(business_id,name) VALUES($1,'Shelf') RETURNING id", foreign).Scan(&foreignLocation))
+		cross := move("place", box, nil)
+		cross.LocationId = &foreignLocation
+		request("POST", root+"/movements", encode(cross), 404, "not_found", nil)
+		cross = move("service", box, nil)
+		cross.Units[0], cross.Expected[0].Id = foreignUnit, foreignUnit
+		send(cross, "stale_move")
 		compete(move("pack", box, &rack), move("pack", rack, &box), 409)
 		for _, id := range []uuid.UUID{box, rack} {
 			for _, u := range positions(id) {
@@ -455,6 +467,19 @@ func TestRouter(t *testing.T) {
 				t.Fatalf("on %s wanted %d got %+v", day, want, figures)
 			}
 		}
+		firstTrip := hand("checkout", box)
+		firstTrip.Extras = &[]uuid.UUID{rack, mixer}
+		send(firstTrip, "")
+		send(hand("return", mixer), "")
+		if child := positions(mixer)[0]; child.Destination != "warehouse" || child.ParentId != nil {
+			t.Fatalf("child not detached %+v", child)
+		}
+		if tree := positions(box); len(tree) != 2 || tree[0].Destination != "out" || tree[1].Destination != "out" {
+			t.Fatalf("case changed on partial return %+v", tree)
+		}
+		check(start, 1)
+		send(hand("return", box), "")
+		send(move("pack", mixer, &rack), "")
 		checkout := hand("checkout", box)
 		send(checkout, "stale_move")
 		checkout.Extras = &[]uuid.UUID{rack, mixer}
@@ -471,6 +496,20 @@ func TestRouter(t *testing.T) {
 		send(changed, "reused_id")
 		send(hand("checkout", box), "invalid_move")
 		request("PATCH", root+"/units/"+mixer.String(), `{"state":"retired"}`, 409, "invalid_move", nil)
+		edit := job.Review.Plan
+		edit.Lines = append([]gen.PackingLine(nil), edit.Lines...)
+		edit.Lines[0].Quantity = 2
+		request("PATCH", jobs+"/"+job.Id.String(), encode(gen.Submission{Plan: edit}), 409, "outstanding", nil)
+		edit.Lines[0].Quantity = 1
+		edit.Lines[0].Picks = []uuid.UUID{box}
+		request("PATCH", jobs+"/"+job.Id.String(), encode(gen.Submission{Plan: edit}), 409, "outstanding", nil)
+		job.Review.Plan.Note = new("Gate B")
+		job.Review.Plan.Lines[0].Packed = new(true)
+		job = save(job, "confirmed", nil)
+		request("GET", jobs+"/"+job.Id.String(), "", 200, "", &job)
+		if *job.Review.Plan.Note != "Gate B" || !*job.Review.Plan.Lines[0].Packed || job.Review.Plan.Lines[0].Picks[0] != mixer || job.Review.Plan.Lines[0].Quantity != 1 {
+			t.Fatal("unexpected saved packing list")
+		}
 		cancel := job.Review.Plan
 		cancel.State = "canceled"
 		request("PATCH", jobs+"/"+job.Id.String(), encode(gen.Submission{Plan: cancel}), 409, "outstanding", nil)
@@ -518,7 +557,7 @@ func TestRouter(t *testing.T) {
 		request("PATCH", root+"/units/"+mixer.String(), `{"state":"ready"}`, 409, "invalid_move", nil)
 		var history gen.EventPage
 		request("GET", root+"/units/"+mixer.String()+"/history", "", 200, "", &history)
-		if len(history.Items) != 11 {
+		if len(history.Items) != 14 {
 			t.Fatalf("history %+v", history)
 		}
 	})
