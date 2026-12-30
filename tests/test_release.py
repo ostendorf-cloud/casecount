@@ -216,7 +216,7 @@ class Build(unittest.TestCase):
             self.assertIn("VERSION=1.2.3-rc.1", arguments)
 
     def test_each_image_has_its_name_its_containerfile_and_one_tag(self) -> None:
-        for name in ("api", "app"):
+        for name in ("api", "app", "landing"):
             with self.subTest(name):
                 command = release.build_command(name, "1.2.3", REVISION, "Owner", "now")
                 tags = [command[i + 1] for i, part in enumerate(command) if part == "--tag"]
@@ -232,7 +232,7 @@ class Build(unittest.TestCase):
                 self.assertIn(f"name=ghcr.io/owner/casecount-{name},", output)
 
     def test_no_stub_is_published(self) -> None:
-        self.assertEqual(sorted(release.IMAGES), ["api", "app"])
+        self.assertEqual(sorted(release.IMAGES), ["api", "app", "landing"])
         parts = [part for image in release.IMAGES.values() for part in image]
         self.assertFalse(any("stub" in part for part in parts))
 
@@ -391,17 +391,19 @@ class Publish(unittest.TestCase):
         self.manifest(run, name)
 
     def test_the_first_release_builds_both_platforms_and_signs_one_index(self) -> None:
-        registry = Registry()
-        self.release_both(registry)
-        self.assertEqual(len(registry.started("docker buildx build")), 2)
-        self.assertEqual((self.dir / "app-amd64").read_text(), DIGEST)
-        self.assertEqual((self.dir / "app-arm64").read_text(), DIGEST2)
-        image = "ghcr.io/owner/casecount-app"
-        expected = ["docker", "buildx", "imagetools", "create", "--tag", f"{image}:1.2.3"]
-        expected += [f"{image}@{DIGEST}", f"{image}@{DIGEST2}"]
-        self.assertEqual(registry.started("docker buildx imagetools create"), [expected])
-        signs = registry.started("cosign sign")
-        self.assertEqual(signs, [["cosign", "sign", "--yes", f"{image}@{DIGEST3}"]])
+        for name in release.IMAGES:
+            with self.subTest(name=name):
+                registry = Registry()
+                self.release_both(registry, name)
+                self.assertEqual(len(registry.started("docker buildx build")), 2)
+                self.assertEqual((self.dir / f"{name}-amd64").read_text(), DIGEST)
+                self.assertEqual((self.dir / f"{name}-arm64").read_text(), DIGEST2)
+                image = f"ghcr.io/owner/casecount-{name}"
+                expected = ["docker", "buildx", "imagetools", "create", "--tag", f"{image}:1.2.3"]
+                expected += [f"{image}@{DIGEST}", f"{image}@{DIGEST2}"]
+                self.assertEqual(registry.started("docker buildx imagetools create"), [expected])
+                signs = registry.started("cosign sign")
+                self.assertEqual(signs, [["cosign", "sign", "--yes", f"{image}@{DIGEST3}"]])
 
     def test_a_release_with_pushed_platforms_but_no_index_is_completed(self) -> None:
         # The platforms pushed by digest in an earlier run, the index was never created.
@@ -463,7 +465,7 @@ class Workflow(unittest.TestCase):
             runner = "ubuntu-latest" if job["arch"] == "amd64" else "ubuntu-24.04-arm"
             self.assertEqual(job["runner"], runner)
 
-    def test_publish_waits_for_both_indexes_and_chart(self):
+    def test_publish_waits_for_all_indexes_and_chart(self):
         for job, gate in [
             ("image-platform", "release-exists"),
             ("image-manifest", "image-platform"),

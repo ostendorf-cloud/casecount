@@ -140,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [api, app]
+        name: [api, app, landing]
         arch: [amd64, arm64]
         include:
           - { arch: amd64, platform: linux/amd64, runner: ubuntu-latest }
@@ -189,7 +189,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [api, app]
+        name: [api, app, landing]
     permissions:
       contents: read
       packages: write

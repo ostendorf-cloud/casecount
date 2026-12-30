@@ -24,9 +24,9 @@ in the registry is only signed if it has no signature.
 Usage:
     python scripts/release.py verify
     python scripts/release.py verify-release
-    python scripts/release.py image api|app
-    python scripts/release.py image-platform api|app linux/amd64|linux/arm64
-    python scripts/release.py image-manifest api|app
+    python scripts/release.py image api|app|landing
+    python scripts/release.py image-platform api|app|landing linux/amd64|linux/arm64
+    python scripts/release.py image-manifest api|app|landing
     python scripts/release.py [--publish] chart
     python scripts/release.py publish
 """
@@ -52,7 +52,9 @@ PROJECT = "casecount"
 # The one chart of the repository.
 CHART = PROJECT
 # The images: the Containerfile and the name in the registry. The stubs are never published.
-IMAGES = {name: (f"build/{name}/Containerfile", f"{PROJECT}-{name}") for name in ("api", "app")}
+IMAGES = {
+    name: (f"build/{name}/Containerfile", f"{PROJECT}-{name}") for name in ("api", "app", "landing")
+}
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
 DIGEST_DIR = Path(__file__).resolve().parent.parent / "dist" / "digests"
 WORKFLOW = "release"

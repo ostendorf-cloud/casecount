@@ -10,6 +10,8 @@ The warehouse team of one event technology business shares the inventory.
 
 ## What it does
 
+The public introduction at [casecount.de](https://casecount.de/) shows a sample job in German and English. It links to the [private app](https://app.casecount.de/) and [documentation](https://docs.casecount.de/). It reads no warehouse data.
+
 Team members sign in, search equipment and record units or changes in quantity. They can mark a unit defective or retired. Archiving hides a type from the working list and preserves its history.
 
 Crews plan jobs, pick numbered units, mark lines packed and print packing lists. Confirmed jobs reserve quantities for whole days. A crew can accept shortages and competing picks after reviewing the conflicts. Drafts and canceled jobs reserve nothing.

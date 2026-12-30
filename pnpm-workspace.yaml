@@ -10,3 +10,4 @@ allowBuilds:
 # Shared settings and account deletion ship in this release.
 minimumReleaseAgeExclude:
   - '@ostendorf-cloud/ui@0.14.0'
+  - '@ostendorf-cloud/ui@0.16.0'

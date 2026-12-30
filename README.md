@@ -80,25 +80,61 @@ Use PostgreSQL 18. Create the roles in [roles.sql](build/postgres/roles.sql) for
 
 Run `task dev` for the API on loopback port 8080 with reload and `task dev:web` in another terminal for Nuxt on port 3000. Stop the built stack first. See [Contributing](CONTRIBUTING.md) for checks.
 
+## Public site
+
+Run `task dev:landing` and open <http://127.0.0.1:3200/en-US/> or <http://127.0.0.1:3200/de-DE/>. For the built site with fictional operator details, stop the preview and run `task up`. Compose serves the landing page on port 3200. The private app requires the home network or VPN.
+
+For a separate preview with startup substitution, run the following from the repository root and open <http://127.0.0.1:3200/>. The root selects the first supported language or English. Without JavaScript it offers both links. Both languages have local `imprint/` and `privacy/` pages. See the [landing settings](docs/04.reference/2.settings.md) for all operator fields and optional privacy sections.
+
+```sh
+task build:landing
+static-server serve --manifest build/landing/static-server.yaml \
+  --listen 127.0.0.1:3200 --public-url http://127.0.0.1:3200 \
+  --var operator_name="Demo Crew" --var operator_street="Example Street 1" \
+  --var operator_city="Example City" --var operator_postal_code=12345 \
+  --var operator_email=crew@example.org --var privacy_self_hosting=yes \
+  apps/landing/.output/public
+```
+
+To refresh the local job pictures after an app change, run these commands. Playwright opens the built job editor with fictional responses and writes both WebP files to `apps/landing/public`. Check the lines and availability in both languages before committing.
+
+```sh
+task build:web
+pnpm --dir apps/landing exec playwright install chromium
+pnpm --dir apps/landing exec node scripts/capture.mjs
+task --parallel check:landing-build check:landing-i18n check:landing-links check:landing-lint check:landing-test check:landing-typecheck
+```
+
 ## Self-hosting
 
 The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, the allowed email addresses, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
 
 ## Releases
 
-Before the first release, confirm installation in a real cluster and access for the release GitHub App. Configure `GH_APP_RELEASE_CLIENT_ID` and `GH_APP_RELEASE_PRIVATE_KEY` with write access to contents, issues and pull requests. Merging the release-me pull request approves the release. The main workflow builds the API and app for Linux amd64 and arm64 with provenance and SBOMs. It signs both indexes and the OCI chart with Cosign before publishing the draft. To resume an interrupted release, run the release workflow on main with the existing release tag. It preserves published versions.
+Before the first release, confirm installation in a real cluster and access for the release GitHub App. Configure `GH_APP_RELEASE_CLIENT_ID` and `GH_APP_RELEASE_PRIVATE_KEY` with write access to contents, issues and pull requests. Merging the release-me pull request approves the release. The main workflow builds the API, app and landing images for Linux amd64 and arm64 with provenance and SBOMs. It signs all three indexes and the OCI chart with Cosign before publishing the draft. To resume an interrupted release, run the release workflow on main with the existing release tag. It preserves published versions.
 
-After the first release, make all three packages public. In a shell without registry credentials, set `VERSION` to the release version without the leading v and verify anonymous access, both platforms and signatures. Compare the signed digests with those reported by Docker and Helm.
+After the first release, make all four packages public. In a shell without registry credentials, set `VERSION` to the release version without the leading v and verify anonymous access, both platforms and signatures. Compare the signed digests with those reported by Docker and Helm.
 
 ```sh
 registry=ghcr.io/ostendorf-cloud
-for component in api app; do
+for component in api app landing; do
   docker buildx imagetools inspect "$registry/casecount-$component:$VERSION"
 done
 helm pull "oci://$registry/charts/casecount" --version "$VERSION"
-for package in casecount-api casecount-app charts/casecount; do
+for package in casecount-api casecount-app casecount-landing charts/casecount; do
   cosign verify "$registry/$package:$VERSION" \
     --certificate-identity https://github.com/ostendorf-cloud/casecount/.github/workflows/release.yaml@refs/heads/main \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 done
+```
+
+Infrastructure deploys the public site separately from the chart. Set `STATIC_SERVER_PUBLIC_URL=https://casecount.de`, route to port 3000 and probe `/healthz`. After release, resolve the Linux amd64 and arm64 index for `ghcr.io/ostendorf-cloud/casecount-landing:<version>`. Verify and pin the resulting digest in infrastructure.
+
+```sh
+image=ghcr.io/ostendorf-cloud/casecount-landing
+digest=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{.Manifest.Digest}}')
+cosign verify "$image@$digest" \
+  --certificate-identity https://github.com/ostendorf-cloud/casecount/.github/workflows/release.yaml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
+  printf '%s@%s\n' "$image" "$digest"
 ```
