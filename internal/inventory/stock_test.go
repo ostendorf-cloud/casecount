@@ -294,7 +294,7 @@ func nestedCases(t *testing.T, size int, run func(context.Context, *q.Queries, u
 	_, err = c.Owner.Exec(ctx, `WITH move AS (
  INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'pack') RETURNING id)
  INSERT INTO movement_units(business_id,movement_id,unit_id,parent_id,destination,outcome,revision)
- SELECT $1,m.id,u.id,lag(u.id) OVER (PARTITION BY u.number=20000 ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user)
+ SELECT $1,m.id,u.id,lag(u.id) OVER (PARTITION BY u.number=$3 AND $3>1000 ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user, size)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +362,32 @@ func TestMoveNestedCases(t *testing.T) {
 		}
 		if len(rows) != 1 || rows[0].Destination != "service" || len(rows[0].Parents) != 999 || rows[0].Parents[0] != units[998].ID || rows[0].Parents[998] != units[0].ID {
 			return errors.New("innermost case did not move with its parents")
+		}
+		return nil
+	})
+}
+
+func TestReviewedCaseGrowsPastLimit(t *testing.T) {
+	nestedCases(t, 1001, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1001})
+		if err != nil {
+			return err
+		}
+		if len(units) != 1001 {
+			return errors.New("expected a full subtree and an empty case")
+		}
+		target := units[1000]
+		review := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{target.ID},
+			Expected: []gen.Expectation{{Id: target.ID, Version: target.Version}}}
+		pack := gen.Move{Action: "pack", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}, ContainerId: &target.ID}
+		for _, u := range units {
+			pack.Expected = append(pack.Expected, gen.Expectation{Id: u.ID, Version: u.Version})
+		}
+		if _, err = inventory.Move(ctx, tx, b, user, pack); err != nil {
+			return err
+		}
+		if _, err = inventory.Move(ctx, tx, b, user, review); !errors.Is(err, inventory.ErrStaleMove) {
+			return fmt.Errorf("expected stale review after packing, got %v", err)
 		}
 		return nil
 	})

@@ -93,6 +93,10 @@ func Move(ctx context.Context, tx *q.Queries, b, user uuid.UUID, m gen.Move) (uu
 		return uuid.Nil, e
 	}
 	affected, e := tree.descendants(m.Units, 1000)
+	// A valid review covers at most 1,000 members plus the packing target.
+	if errors.Is(e, ErrPlan) && len(m.Expected) > 0 && (len(m.Expected) <= 1000 || m.ContainerId != nil) {
+		return uuid.Nil, ErrStaleMove
+	}
 	if e != nil {
 		return uuid.Nil, e
 	}
