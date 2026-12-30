@@ -275,10 +275,12 @@ func (q *Queries) Outstanding(ctx context.Context, arg OutstandingParams) ([]Out
 }
 
 const positions = `-- name: Positions :many
-WITH RECURSIVE tree AS (
+WITH RECURSIVE edges AS MATERIALIZED (
+ SELECT unit_id,parent_id FROM last_moves WHERE business_id=$1 AND parent_id IS NOT NULL
+), tree AS (
  SELECT unnest($2::uuid[]) AS uid
  UNION
- SELECT v.unit_id FROM last_moves v JOIN tree t ON t.uid=v.parent_id WHERE v.business_id=$1
+ SELECT v.unit_id FROM edges v JOIN tree t ON t.uid=v.parent_id
 ), selected AS (
  SELECT u.id FROM units u LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
  WHERE u.business_id=$1 AND u.id>$3
@@ -287,30 +289,34 @@ WITH RECURSIVE tree AS (
  ORDER BY u.id LIMIT $7
 ), chain AS (
  SELECT s.id AS uid,s.id AS ancestor,0 AS depth FROM selected s
+ WHERE NOT $8::boolean OR s.id=$5::uuid
  UNION ALL
- SELECT a.uid,v.parent_id,a.depth+1 FROM chain a JOIN last_moves v ON v.unit_id=a.ancestor
- WHERE v.business_id=$1 AND v.parent_id IS NOT NULL
+ SELECT a.uid,v.parent_id,a.depth+1 FROM chain a JOIN edges v ON v.unit_id=a.ancestor
+), ancestry AS (
+ SELECT uid,array_agg(ancestor ORDER BY depth) AS parents FROM chain WHERE depth>0 GROUP BY uid
 )
 SELECT u.id,u.product_id,u.number,u.state,p.name,coalesce(c.kind,'')::text AS kind,
  coalesce(v.destination,'warehouse')::text AS destination,coalesce(v.outcome,'none')::text AS outcome,
  coalesce(v.revision,0)::bigint AS revision,v.parent_id,v.location_id,v.job_id,
- ARRAY(SELECT ancestor FROM chain WHERE uid=u.id AND depth>0 ORDER BY depth)::uuid[] AS parents,
+ coalesce(a.parents,'{}')::uuid[] AS parents,
  concat(coalesce(v.revision,0),':',u.state,':',c.kind)::text AS version
 FROM selected s JOIN units u ON u.id=s.id AND u.business_id=$1
 JOIN products p ON p.business_id=u.business_id AND p.id=u.product_id
+LEFT JOIN ancestry a ON a.uid=u.id
 LEFT JOIN containers c ON c.business_id=u.business_id AND c.unit_id=u.id
 LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
 ORDER BY u.id
 `
 
 type PositionsParams struct {
-	BusinessID uuid.UUID   `json:"business_id"`
-	Roots      []uuid.UUID `json:"roots"`
-	AfterID    uuid.UUID   `json:"after_id"`
-	AllUnits   bool        `json:"all_units"`
-	Target     *uuid.UUID  `json:"target"`
-	Job        *uuid.UUID  `json:"job"`
-	PageSize   int32       `json:"page_size"`
+	BusinessID        uuid.UUID   `json:"business_id"`
+	Roots             []uuid.UUID `json:"roots"`
+	AfterID           uuid.UUID   `json:"after_id"`
+	AllUnits          bool        `json:"all_units"`
+	Target            *uuid.UUID  `json:"target"`
+	Job               *uuid.UUID  `json:"job"`
+	PageSize          int32       `json:"page_size"`
+	TargetParentsOnly bool        `json:"target_parents_only"`
 }
 
 type PositionsRow struct {
@@ -339,6 +345,7 @@ func (q *Queries) Positions(ctx context.Context, arg PositionsParams) ([]Positio
 		arg.Target,
 		arg.Job,
 		arg.PageSize,
+		arg.TargetParentsOnly,
 	)
 	if err != nil {
 		return nil, err

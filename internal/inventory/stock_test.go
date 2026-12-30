@@ -2,15 +2,18 @@
 package inventory_test
 
 import (
+	"context"
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/ostendorf-cloud/casecount/internal/api/gen"
 	"github.com/ostendorf-cloud/casecount/internal/db"
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/casecount/internal/inventory"
 	"testing"
+	"time"
 )
 
 func TestWarehouse(t *testing.T) {
@@ -263,5 +266,63 @@ func TestWarehouse(t *testing.T) {
 		if !errors.As(err, &pg) || pg.Code != "23503" {
 			t.Fatalf("%s expected cross-business foreign key refusal, got %v", stmt, err)
 		}
+	}
+}
+
+func TestMoveNestedCases(t *testing.T) {
+	c := dbtest.New(t)
+	ctx := t.Context()
+	user := uuid.New()
+	if err := q.New(c.App).Admit(ctx, q.AdmitParams{Person: user, Address: "team@example.org", DisplayName: "Demo"}); err != nil {
+		t.Fatal(err)
+	}
+	var b uuid.UUID
+	if err := c.Owner.QueryRow(ctx, "SELECT id FROM businesses").Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Owner.Exec(ctx, `WITH product AS (
+ INSERT INTO products(business_id,name,tracking,manufacturer,category,description)
+ VALUES($1,'Case','unit','','','') RETURNING id),
+ cases AS (INSERT INTO units(business_id,product_id,number)
+ SELECT $1,id,n FROM product,generate_series(1,1000) n RETURNING id)
+ INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'case' FROM cases`, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Owner.Exec(ctx, `WITH move AS (
+ INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'pack') RETURNING id)
+ INSERT INTO movement_units(business_id,movement_id,unit_id,parent_id,destination,outcome,revision)
+ SELECT $1,m.id,u.id,lag(u.id) OVER (ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.InUserTx(ctx, c.App, user, func(tx *q.Queries) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1000, TargetParentsOnly: true})
+		if err != nil {
+			return err
+		}
+		if len(units) != 1000 {
+			return errors.New("expected 1000 nested cases")
+		}
+		m := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}}
+		for _, u := range units {
+			m.Expected = append(m.Expected, gen.Expectation{Id: u.ID, Version: u.Version})
+		}
+		deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
+			return err
+		}
+		rows, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, Target: &units[999].ID, PageSize: 1})
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].Destination != "service" || len(rows[0].Parents) != 999 || rows[0].Parents[0] != units[998].ID || rows[0].Parents[998] != units[0].ID {
+			return errors.New("innermost case did not move with its parents")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

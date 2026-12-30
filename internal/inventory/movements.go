@@ -88,7 +88,7 @@ func Move(ctx context.Context, tx *q.Queries, b, user uuid.UUID, m gen.Move) (uu
 			remaining[o.ProductID] -= o.Amount
 		}
 	}
-	args := q.PositionsParams{BusinessID: b, Roots: m.Units, Target: m.ContainerId, PageSize: 1002}
+	args := q.PositionsParams{BusinessID: b, Roots: m.Units, Target: m.ContainerId, TargetParentsOnly: true, PageSize: 1002}
 	rows, e := tx.Positions(ctx, args)
 	if e != nil {
 		return uuid.Nil, e
