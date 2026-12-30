@@ -4,7 +4,7 @@ The skills apply and are not repeated here.
 
 Ask the user by the skill `ask-user`: through the question tool, not as text at the end of a message. A run without a person returns the question and does not guess.
 
-Casecount tracks equipment and plans jobs for event crews. Confirmed jobs reserve quantities for inclusive calendar days. Picks and packed marks add no reservations. `CONCEPT.md` says what it does and what it leaves out.
+Casecount tracks equipment and plans jobs for event crews. Confirmed jobs reserve quantities for inclusive calendar days. Picks and packed marks add no reservations. `CONCEPT.md` defines the scope.
 
 ## Commands
 
