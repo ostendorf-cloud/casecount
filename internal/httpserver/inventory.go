@@ -151,7 +151,7 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 			return nil, e
 		}
 		if v.State != nil {
-			rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Roots: []uuid.UUID{id}, PageSize: 2})
+			rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Ids: []uuid.UUID{id}, PageSize: 1})
 			if e != nil {
 				return nil, e
 			}
@@ -159,7 +159,11 @@ func (s server) EditUnit(w http.ResponseWriter, r *http.Request, b, id uuid.UUID
 				return nil, pgx.ErrNoRows
 			}
 			u := rows[0]
-			if *v.State == "retired" && (len(rows) > 1 || (u.State != "retired" && (u.Destination != "warehouse" || u.ParentID != nil))) {
+			occupied, e := tx.HasContents(r.Context(), q.HasContentsParams{BusinessID: b, ParentID: &id})
+			if e != nil {
+				return nil, e
+			}
+			if *v.State == "retired" && (occupied || (u.State != "retired" && (u.Destination != "warehouse" || u.ParentID != nil))) {
 				return nil, inventory.ErrMove
 			}
 			if *v.State != "retired" && (u.Destination == "lost" || u.Destination == "sold") {

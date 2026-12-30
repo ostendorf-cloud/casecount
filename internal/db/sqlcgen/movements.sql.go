@@ -115,6 +115,22 @@ func (q *Queries) Designate(ctx context.Context, arg DesignateParams) (Designate
 	return i, err
 }
 
+const hasContents = `-- name: HasContents :one
+SELECT EXISTS(SELECT 1 FROM last_moves WHERE business_id=$1 AND parent_id=$2)
+`
+
+type HasContentsParams struct {
+	BusinessID uuid.UUID  `json:"business_id"`
+	ParentID   *uuid.UUID `json:"parent_id"`
+}
+
+func (q *Queries) HasContents(ctx context.Context, arg HasContentsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasContents, arg.BusinessID, arg.ParentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const history = `-- name: History :many
 SELECT m.id,m.action,m.created_at,v.revision,v.destination,v.parent_id,v.location_id,v.job_id,v.outcome
 FROM movement_units v JOIN movements m ON m.business_id=v.business_id AND m.id=v.movement_id
@@ -274,78 +290,83 @@ func (q *Queries) Outstanding(ctx context.Context, arg OutstandingParams) ([]Out
 	return items, nil
 }
 
+const parentLinks = `-- name: ParentLinks :many
+SELECT unit_id,parent_id FROM last_moves WHERE business_id=$1 AND parent_id IS NOT NULL
+`
+
+type ParentLinksRow struct {
+	UnitID   uuid.UUID  `json:"unit_id"`
+	ParentID *uuid.UUID `json:"parent_id"`
+}
+
+func (q *Queries) ParentLinks(ctx context.Context, businessID uuid.UUID) ([]ParentLinksRow, error) {
+	rows, err := q.db.Query(ctx, parentLinks, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ParentLinksRow{}
+	for rows.Next() {
+		var i ParentLinksRow
+		if err := rows.Scan(&i.UnitID, &i.ParentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const positions = `-- name: Positions :many
-WITH RECURSIVE edges AS MATERIALIZED (
- SELECT unit_id,parent_id FROM last_moves WHERE business_id=$1 AND parent_id IS NOT NULL
-), tree AS (
- SELECT unnest($2::uuid[]) AS uid
- UNION
- SELECT v.unit_id FROM edges v JOIN tree t ON t.uid=v.parent_id
-), selected AS (
- SELECT u.id FROM units u LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
- WHERE u.business_id=$1 AND u.id>$3
- AND ($4::boolean OR u.id IN (SELECT uid FROM tree) OR u.id=$5::uuid)
- AND ($6::uuid IS NULL OR (v.job_id=$6 AND v.destination IN ('out','missing')))
- ORDER BY u.id LIMIT $7
-), chain AS (
- SELECT s.id AS uid,s.id AS ancestor,0 AS depth FROM selected s
- WHERE NOT $8::boolean OR s.id=$5::uuid
- UNION ALL
- SELECT a.uid,v.parent_id,a.depth+1 FROM chain a JOIN edges v ON v.unit_id=a.ancestor
-), ancestry AS (
- SELECT uid,array_agg(ancestor ORDER BY depth) AS parents FROM chain WHERE depth>0 GROUP BY uid
-)
 SELECT u.id,u.product_id,u.number,u.state,p.name,coalesce(c.kind,'')::text AS kind,
  coalesce(v.destination,'warehouse')::text AS destination,coalesce(v.outcome,'none')::text AS outcome,
  coalesce(v.revision,0)::bigint AS revision,v.parent_id,v.location_id,v.job_id,
- coalesce(a.parents,'{}')::uuid[] AS parents,
  concat(coalesce(v.revision,0),':',u.state,':',c.kind)::text AS version
-FROM selected s JOIN units u ON u.id=s.id AND u.business_id=$1
+FROM units u
 JOIN products p ON p.business_id=u.business_id AND p.id=u.product_id
-LEFT JOIN ancestry a ON a.uid=u.id
 LEFT JOIN containers c ON c.business_id=u.business_id AND c.unit_id=u.id
 LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
-ORDER BY u.id
+WHERE u.business_id=$1 AND u.id>$2
+AND ($3::boolean OR u.id=ANY($4::uuid[]))
+AND ($5::uuid IS NULL OR (v.job_id=$5 AND v.destination IN ('out','missing')))
+ORDER BY u.id LIMIT $6
 `
 
 type PositionsParams struct {
-	BusinessID        uuid.UUID   `json:"business_id"`
-	Roots             []uuid.UUID `json:"roots"`
-	AfterID           uuid.UUID   `json:"after_id"`
-	AllUnits          bool        `json:"all_units"`
-	Target            *uuid.UUID  `json:"target"`
-	Job               *uuid.UUID  `json:"job"`
-	PageSize          int32       `json:"page_size"`
-	TargetParentsOnly bool        `json:"target_parents_only"`
+	BusinessID uuid.UUID   `json:"business_id"`
+	AfterID    uuid.UUID   `json:"after_id"`
+	AllUnits   bool        `json:"all_units"`
+	Ids        []uuid.UUID `json:"ids"`
+	Job        *uuid.UUID  `json:"job"`
+	PageSize   int32       `json:"page_size"`
 }
 
 type PositionsRow struct {
-	ID          uuid.UUID   `json:"id"`
-	ProductID   uuid.UUID   `json:"product_id"`
-	Number      int32       `json:"number"`
-	State       string      `json:"state"`
-	Name        string      `json:"name"`
-	Kind        string      `json:"kind"`
-	Destination string      `json:"destination"`
-	Outcome     string      `json:"outcome"`
-	Revision    int64       `json:"revision"`
-	ParentID    *uuid.UUID  `json:"parent_id"`
-	LocationID  *uuid.UUID  `json:"location_id"`
-	JobID       *uuid.UUID  `json:"job_id"`
-	Parents     []uuid.UUID `json:"parents"`
-	Version     string      `json:"version"`
+	ID          uuid.UUID  `json:"id"`
+	ProductID   uuid.UUID  `json:"product_id"`
+	Number      int32      `json:"number"`
+	State       string     `json:"state"`
+	Name        string     `json:"name"`
+	Kind        string     `json:"kind"`
+	Destination string     `json:"destination"`
+	Outcome     string     `json:"outcome"`
+	Revision    int64      `json:"revision"`
+	ParentID    *uuid.UUID `json:"parent_id"`
+	LocationID  *uuid.UUID `json:"location_id"`
+	JobID       *uuid.UUID `json:"job_id"`
+	Version     string     `json:"version"`
 }
 
 func (q *Queries) Positions(ctx context.Context, arg PositionsParams) ([]PositionsRow, error) {
 	rows, err := q.db.Query(ctx, positions,
 		arg.BusinessID,
-		arg.Roots,
 		arg.AfterID,
 		arg.AllUnits,
-		arg.Target,
+		arg.Ids,
 		arg.Job,
 		arg.PageSize,
-		arg.TargetParentsOnly,
 	)
 	if err != nil {
 		return nil, err
@@ -367,7 +388,6 @@ func (q *Queries) Positions(ctx context.Context, arg PositionsParams) ([]Positio
 			&i.ParentID,
 			&i.LocationID,
 			&i.JobID,
-			&i.Parents,
 			&i.Version,
 		); err != nil {
 			return nil, err
@@ -432,4 +452,15 @@ func (q *Queries) RecordMove(ctx context.Context, arg RecordMoveParams) error {
 		arg.Outcome,
 	)
 	return err
+}
+
+const shareWarehouse = `-- name: ShareWarehouse :one
+SELECT id FROM businesses WHERE id=$1 FOR SHARE
+`
+
+func (q *Queries) ShareWarehouse(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, shareWarehouse, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }

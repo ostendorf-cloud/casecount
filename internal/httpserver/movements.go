@@ -42,7 +42,7 @@ func (s server) DesignateContainer(w http.ResponseWriter, r *http.Request, b uui
 		if !read(r, &v) || (v.Kind != "case" && v.Kind != "rack") {
 			return nil, errInvalid
 		}
-		rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Target: &v.UnitId, PageSize: 1})
+		rows, e := tx.Positions(r.Context(), q.PositionsParams{BusinessID: b, Ids: []uuid.UUID{v.UnitId}, PageSize: 1})
 		if e != nil {
 			return nil, e
 		}
@@ -94,12 +94,9 @@ func (s server) Positions(w http.ResponseWriter, r *http.Request, b uuid.UUID, p
 		if e != nil {
 			return nil, e
 		}
-		args := q.PositionsParams{BusinessID: b, AfterID: after, PageSize: n + 1, Target: p.Root, AllUnits: p.Root == nil}
-		if p.Root != nil {
-			args.Roots = []uuid.UUID{*p.Root}
-		}
-		rows, e := tx.Positions(r.Context(), args)
-		return page(rows, n, func(u q.PositionsRow) uuid.UUID { return u.ID }, e)
+		args := q.PositionsParams{BusinessID: b, AfterID: after, PageSize: n + 1}
+		rows, e := inventory.Positions(r.Context(), tx, args, p.Root)
+		return page(rows, n, func(u inventory.Position) uuid.UUID { return u.ID }, e)
 	})
 }
 func (s server) Handover(w http.ResponseWriter, r *http.Request, b uuid.UUID, id uuid.UUID, p gen.HandoverParams) {
@@ -108,9 +105,9 @@ func (s server) Handover(w http.ResponseWriter, r *http.Request, b uuid.UUID, id
 		if e != nil {
 			return nil, e
 		}
-		args := q.PositionsParams{BusinessID: b, AfterID: after, PageSize: n + 1, AllUnits: true, Job: &id}
+		args := q.PositionsParams{BusinessID: b, AfterID: after, PageSize: n + 1, Job: &id}
 
-		rows, e := tx.Positions(r.Context(), args)
-		return page(rows, n, func(u q.PositionsRow) uuid.UUID { return u.ID }, e)
+		rows, e := inventory.Positions(r.Context(), tx, args, nil)
+		return page(rows, n, func(u inventory.Position) uuid.UUID { return u.ID }, e)
 	})
 }

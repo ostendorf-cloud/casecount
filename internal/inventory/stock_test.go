@@ -4,6 +4,7 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -269,7 +270,8 @@ func TestWarehouse(t *testing.T) {
 	}
 }
 
-func TestMoveNestedCases(t *testing.T) {
+func nestedCases(t *testing.T, size int, run func(context.Context, *q.Queries, uuid.UUID, uuid.UUID) error) {
+	t.Helper()
 	c := dbtest.New(t)
 	ctx := t.Context()
 	user := uuid.New()
@@ -284,20 +286,61 @@ func TestMoveNestedCases(t *testing.T) {
  INSERT INTO products(business_id,name,tracking,manufacturer,category,description)
  VALUES($1,'Case','unit','','','') RETURNING id),
  cases AS (INSERT INTO units(business_id,product_id,number)
- SELECT $1,id,n FROM product,generate_series(1,1000) n RETURNING id)
- INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'case' FROM cases`, b)
+ SELECT $1,id,n FROM product,generate_series(1,$2::integer) n RETURNING id)
+ INSERT INTO containers(business_id,unit_id,kind) SELECT $1,id,'case' FROM cases`, b, size)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = c.Owner.Exec(ctx, `WITH move AS (
  INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'pack') RETURNING id)
  INSERT INTO movement_units(business_id,movement_id,unit_id,parent_id,destination,outcome,revision)
- SELECT $1,m.id,u.id,lag(u.id) OVER (ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user)
+ SELECT $1,m.id,u.id,lag(u.id) OVER (PARTITION BY u.number=20000 ORDER BY u.id),'warehouse','none',1 FROM units u,move m WHERE u.business_id=$1`, b, user)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = db.InUserTx(ctx, c.App, user, func(tx *q.Queries) error {
-		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1000, TargetParentsOnly: true})
+		return run(ctx, tx, b, user)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMoveDeepCases(t *testing.T) {
+	nestedCases(t, 20000, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 20000})
+		if err != nil {
+			return err
+		}
+		if len(units) != 20000 {
+			return errors.New("expected 20000 cases")
+		}
+		deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		m := gen.Move{Action: "service", ClientId: uuid.New(), Units: []uuid.UUID{units[0].ID}}
+		if _, err = inventory.Move(deadline, tx, b, user, m); !errors.Is(err, inventory.ErrPlan) {
+			return fmt.Errorf("expected size refusal, got %v", err)
+		}
+		leaf, target := units[19999], units[19998]
+		m = gen.Move{Action: "pack", ClientId: uuid.New(), Units: []uuid.UUID{leaf.ID}, ContainerId: &target.ID,
+			Expected: []gen.Expectation{{Id: leaf.ID, Version: leaf.Version}, {Id: target.ID, Version: target.Version}}}
+		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
+			return err
+		}
+		rows, err := inventory.Positions(deadline, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &leaf.ID)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || len(rows[0].Parents) != 19999 || rows[0].Parents[0] != target.ID || rows[0].Parents[19998] != units[0].ID {
+			return errors.New("expected full chain after packing")
+		}
+		return nil
+	})
+}
+
+func TestMoveNestedCases(t *testing.T) {
+	nestedCases(t, 1000, func(ctx context.Context, tx *q.Queries, b, user uuid.UUID) error {
+		units, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, AllUnits: true, PageSize: 1000})
 		if err != nil {
 			return err
 		}
@@ -313,7 +356,7 @@ func TestMoveNestedCases(t *testing.T) {
 		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
 			return err
 		}
-		rows, err := tx.Positions(ctx, q.PositionsParams{BusinessID: b, Target: &units[999].ID, PageSize: 1})
+		rows, err := inventory.Positions(ctx, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &units[999].ID)
 		if err != nil {
 			return err
 		}
@@ -322,7 +365,4 @@ func TestMoveNestedCases(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }

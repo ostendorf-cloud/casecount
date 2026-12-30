@@ -37,35 +37,25 @@ SELECT u.product_id,count(*)::integer AS amount FROM last_moves v JOIN units u O
 WHERE v.business_id=$1 AND v.job_id=$2 AND v.destination IN ('out','missing')
 GROUP BY u.product_id;
 
+-- name: ShareWarehouse :one
+SELECT id FROM businesses WHERE id=$1 FOR SHARE;
+
+-- name: ParentLinks :many
+SELECT unit_id,parent_id FROM last_moves WHERE business_id=$1 AND parent_id IS NOT NULL;
+
+-- name: HasContents :one
+SELECT EXISTS(SELECT 1 FROM last_moves WHERE business_id=$1 AND parent_id=$2);
+
 -- name: Positions :many
-WITH RECURSIVE edges AS MATERIALIZED (
- SELECT unit_id,parent_id FROM last_moves WHERE business_id=sqlc.arg(business_id) AND parent_id IS NOT NULL
-), tree AS (
- SELECT unnest(sqlc.arg(roots)::uuid[]) AS uid
- UNION
- SELECT v.unit_id FROM edges v JOIN tree t ON t.uid=v.parent_id
-), selected AS (
- SELECT u.id FROM units u LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
- WHERE u.business_id=sqlc.arg(business_id) AND u.id>sqlc.arg(after_id)
- AND (sqlc.arg(all_units)::boolean OR u.id IN (SELECT uid FROM tree) OR u.id=sqlc.narg(target)::uuid)
- AND (sqlc.narg(job)::uuid IS NULL OR (v.job_id=sqlc.narg(job) AND v.destination IN ('out','missing')))
- ORDER BY u.id LIMIT sqlc.arg(page_size)
-), chain AS (
- SELECT s.id AS uid,s.id AS ancestor,0 AS depth FROM selected s
- WHERE NOT sqlc.arg(target_parents_only)::boolean OR s.id=sqlc.narg(target)::uuid
- UNION ALL
- SELECT a.uid,v.parent_id,a.depth+1 FROM chain a JOIN edges v ON v.unit_id=a.ancestor
-), ancestry AS (
- SELECT uid,array_agg(ancestor ORDER BY depth) AS parents FROM chain WHERE depth>0 GROUP BY uid
-)
 SELECT u.id,u.product_id,u.number,u.state,p.name,coalesce(c.kind,'')::text AS kind,
  coalesce(v.destination,'warehouse')::text AS destination,coalesce(v.outcome,'none')::text AS outcome,
  coalesce(v.revision,0)::bigint AS revision,v.parent_id,v.location_id,v.job_id,
- coalesce(a.parents,'{}')::uuid[] AS parents,
  concat(coalesce(v.revision,0),':',u.state,':',c.kind)::text AS version
-FROM selected s JOIN units u ON u.id=s.id AND u.business_id=sqlc.arg(business_id)
+FROM units u
 JOIN products p ON p.business_id=u.business_id AND p.id=u.product_id
-LEFT JOIN ancestry a ON a.uid=u.id
 LEFT JOIN containers c ON c.business_id=u.business_id AND c.unit_id=u.id
 LEFT JOIN last_moves v ON v.business_id=u.business_id AND v.unit_id=u.id
-ORDER BY u.id;
+WHERE u.business_id=sqlc.arg(business_id) AND u.id>sqlc.arg(after_id)
+AND (sqlc.arg(all_units)::boolean OR u.id=ANY(sqlc.arg(ids)::uuid[]))
+AND (sqlc.narg(job)::uuid IS NULL OR (v.job_id=sqlc.narg(job) AND v.destination IN ('out','missing')))
+ORDER BY u.id LIMIT sqlc.arg(page_size);

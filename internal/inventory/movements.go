@@ -88,13 +88,25 @@ func Move(ctx context.Context, tx *q.Queries, b, user uuid.UUID, m gen.Move) (uu
 			remaining[o.ProductID] -= o.Amount
 		}
 	}
-	args := q.PositionsParams{BusinessID: b, Roots: m.Units, Target: m.ContainerId, TargetParentsOnly: true, PageSize: 1002}
-	rows, e := tx.Positions(ctx, args)
+	tree, e := loadContainment(ctx, tx, b)
 	if e != nil {
 		return uuid.Nil, e
 	}
-	if len(rows) > 1001 {
-		return uuid.Nil, ErrPlan
+	affected, e := tree.descendants(m.Units, 1000)
+	if e != nil {
+		return uuid.Nil, e
+	}
+	if m.ContainerId != nil {
+		// A target inside the expanded selection would become its own ancestor.
+		if slices.Contains(affected, *m.ContainerId) {
+			return uuid.Nil, ErrMove
+		}
+		affected = append(affected, *m.ContainerId)
+	}
+	args := q.PositionsParams{BusinessID: b, Ids: affected, PageSize: 1001}
+	rows, e := tx.Positions(ctx, args)
+	if e != nil {
+		return uuid.Nil, e
 	}
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
@@ -149,7 +161,7 @@ func expand(m gen.Move, rows []q.PositionsRow, remaining map[uuid.UUID]int32) ([
 			return nil, ErrStaleMove
 		}
 		if u.ID == value(m.ContainerId) {
-			if u.Kind == "" || u.Destination != "warehouse" || u.State == "retired" || slices.ContainsFunc(u.Parents, func(id uuid.UUID) bool { return slices.Contains(m.Units, id) }) {
+			if u.Kind == "" || u.Destination != "warehouse" || u.State == "retired" {
 				return nil, ErrMove
 			}
 			location = u.LocationID
