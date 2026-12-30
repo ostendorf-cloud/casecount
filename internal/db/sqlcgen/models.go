@@ -29,6 +29,15 @@ type BusinessMember struct {
 	Role       string    `json:"role"`
 }
 
+type Container struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	UnitID     uuid.UUID `json:"unit_id"`
+	Kind       string    `json:"kind"`
+}
+
 type Job struct {
 	ID         uuid.UUID `json:"id"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -40,6 +49,51 @@ type Job struct {
 	FirstDay   string    `json:"first_day"`
 	LastDay    string    `json:"last_day"`
 	State      string    `json:"state"`
+}
+
+type LastMove struct {
+	BusinessID  uuid.UUID  `json:"business_id"`
+	UnitID      uuid.UUID  `json:"unit_id"`
+	ParentID    *uuid.UUID `json:"parent_id"`
+	LocationID  *uuid.UUID `json:"location_id"`
+	JobID       *uuid.UUID `json:"job_id"`
+	Destination string     `json:"destination"`
+	Outcome     string     `json:"outcome"`
+	Revision    int64      `json:"revision"`
+}
+
+type Location struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	Name       string    `json:"name"`
+}
+
+type Movement struct {
+	ID         uuid.UUID `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	BusinessID uuid.UUID `json:"business_id"`
+	ClientID   uuid.UUID `json:"client_id"`
+	Request    []byte    `json:"request"`
+	CreatedBy  uuid.UUID `json:"created_by"`
+	Action     string    `json:"action"`
+}
+
+type MovementUnit struct {
+	ID          uuid.UUID  `json:"id"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	BusinessID  uuid.UUID  `json:"business_id"`
+	MovementID  uuid.UUID  `json:"movement_id"`
+	UnitID      uuid.UUID  `json:"unit_id"`
+	ParentID    *uuid.UUID `json:"parent_id"`
+	LocationID  *uuid.UUID `json:"location_id"`
+	JobID       *uuid.UUID `json:"job_id"`
+	Destination string     `json:"destination"`
+	Outcome     string     `json:"outcome"`
+	Revision    int64      `json:"revision"`
 }
 
 type PackingLine struct {

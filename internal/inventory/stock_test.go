@@ -89,7 +89,27 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	for range 2 {
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	}
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
+ INSERT INTO movement_units(business_id,movement_id,unit_id,job_id,destination,outcome,revision)
+ SELECT $1,m.id,p.unit_id,$3,'out','none',1 FROM m,packing_picks p`, b, user, job)
+	must(e)
+	snapshot := func() string {
+		var result string
+		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
+		return result
+	}
+	before := snapshot()
+	for range 3 {
+		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	}
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	if snapshot() != before {
+		t.Fatal("movement rollback changed data or constraints")
+	}
 	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
 	must(run(func(tx *q.Queries) error {
 		lines, e := tx.Lines(ctx, q.LinesParams{BusinessID: b, JobID: job})
@@ -137,13 +157,16 @@ func TestWarehouse(t *testing.T) {
 	var unsafe bool
 	must(c.Owner.QueryRow(ctx, `SELECT has_table_privilege('casecount_app','jobs','DELETE')
  OR EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
- AND relname IN ('jobs','packing_lines','packing_picks')
+ AND relname IN ('jobs','packing_lines','packing_picks','movements','movement_units','locations','containers')
  AND (has_table_privilege('casecount_accounts',oid,'SELECT,INSERT,UPDATE,DELETE')
  OR relowner<>current_user::regrole))`).Scan(&unsafe))
 	if unsafe {
 		t.Fatal("unexpected planning privileges")
 	}
 	for _, test := range []struct{ stmt, code string }{
+		{"UPDATE movement_units SET job_id=NULL", "23514"},
+		{"UPDATE movement_units SET revision=0", "23514"},
+		{"UPDATE movement_units SET unit_id=uuidv7()", "23503"},
 		{"UPDATE jobs SET name='  '", "23514"},
 		{"UPDATE jobs SET last_day=first_day-1", "23514"},
 		{"UPDATE jobs SET state='unknown'", "23514"},
@@ -167,7 +190,7 @@ func TestWarehouse(t *testing.T) {
 			return e
 		}
 		for stmt, want := range map[string]int64{
-			"SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
+			"SELECT id FROM movements": 0, "SELECT unit_id FROM last_moves": 0, "SELECT id FROM jobs": 0, "SELECT id FROM packing_lines": 0, "SELECT id FROM packing_picks": 0, "DELETE FROM packing_lines": 0,
 			"SELECT id FROM users":             1,
 			"SELECT id FROM businesses":        1,
 			"SELECT id FROM business_members":  1,
@@ -203,7 +226,7 @@ func TestWarehouse(t *testing.T) {
 		{"INSERT INTO products(business_id,name,tracking,manufacturer,category,description) VALUES($1,'Mixer','unit','','','')", []any{b}},
 		{"INSERT INTO units(business_id,product_id,number) VALUES($1,$2,123)", []any{b, u}},
 		{"INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,1,'purchase','',$3)", []any{b, p, other}},
-		{"UPDATE stock_changes SET delta=1", nil},
+		{"DELETE FROM movements", nil}, {"UPDATE movement_units SET revision=2", nil}, {"UPDATE stock_changes SET delta=1", nil},
 		{"UPDATE users SET name='Other'", nil},
 	} {
 		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
