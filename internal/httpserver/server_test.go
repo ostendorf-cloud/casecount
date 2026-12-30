@@ -622,6 +622,9 @@ func TestRouter(t *testing.T) {
 		defer remote.Close()
 		var customer gen.Customer
 		request("POST", root+"/customers", `{"name":"Crew"}`, 200, "", &customer)
+		request("PATCH", root+"/customers/"+customer.Id.String(), `{"name":"Crew A"}`, 200, "", &customer)
+		request("GET", "/v1/businesses/"+foreign.String()+"/customers", "", 404, "not_found", nil)
+		request("PATCH", root+"/customers/"+random, `{"name":"Crew"}`, 404, "not_found", nil)
 		var page gen.CustomerPage
 		request("GET", root+"/customers?search=rew", "", 200, "", &page)
 		if len(page.Items) != 1 {
@@ -645,6 +648,8 @@ func TestRouter(t *testing.T) {
 		connection := config.Connection{Server: remote.URL, Business: b, Credential: config.Secret(rand.Text())}
 		cfg.Solobill[b] = connection
 		defer delete(cfg.Solobill, b)
+		settings.Version = review.Settings.Version
+		request("POST", quotePath, encode(settings), 409, "stale_job", nil)
 		page = gen.CustomerPage{}
 		request("GET", root+"/customers", "", 200, "", &page)
 		if len(page.Items) != 1 || page.NextCursor != "more" {
@@ -997,6 +1002,14 @@ func TestRouter(t *testing.T) {
 		request("GET", products, "", 200, "", nil)
 		request("GET", jobs, "", 200, "", nil)
 		request("GET", limitedPath, "", 200, "", nil)
+		if role != "office" {
+			request("GET", root+"/customers", "", 403, "forbidden", nil)
+			request("POST", limitedPath+"/quote/send", "{}", 403, "forbidden", nil)
+			request("GET", limitedPath+"/quote", "", 403, "forbidden", nil)
+		} else {
+			request("GET", limitedPath+"/quote", "", 200, "", nil)
+			request("POST", limitedPath+"/quote/send", `{"vat_rate_permyriad":0,"overrides":[]}`, 400, "invalid_quote", nil)
+		}
 		request("GET", root+"/invitations", "", 403, "forbidden", nil)
 		request("POST", root+"/invitations", `{"role":"office","email":"a@example.org"}`, 403, "forbidden", nil)
 		request("DELETE", root+"/invitations/"+random, "", 403, "forbidden", nil)
@@ -1065,6 +1078,11 @@ func TestMembershipCSRF(t *testing.T) {
 	random := uuid.NewString()
 	writes := map[string]string{}
 	prefix := "/v1/businesses/" + random
+	writes[prefix+"/customers"] = "POST"
+	writes[prefix+"/customers/"+random] = "PATCH"
+	for _, suffix := range []string{"", "/send", "/retry"} {
+		writes[prefix+"/jobs/"+random+"/quote"+suffix] = "POST"
+	}
 	writes[prefix+"/members/"+random] = "PATCH"
 	writes[prefix+"/members/"+uuid.NewString()] = "DELETE"
 	writes[prefix+"/leave"] = "POST"

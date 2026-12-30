@@ -26,3 +26,21 @@ func TestRentalNet(t *testing.T) {
 		}
 	}
 }
+
+func TestQuoteLimits(t *testing.T) {
+	for _, d := range []gen.Discount{
+		{Reason: "Group"}, {Reason: " ", AmountCents: new(int64(1))}, {Reason: "Group", AmountCents: new(int64(1)), PercentPermyriad: new(int32(1))},
+		{Reason: "Group", AmountCents: new(int64(10000000001))}, {Reason: "Group", PercentPermyriad: new(int32(10001))},
+	} {
+		if validDiscount(&d) {
+			t.Error("invalid discount accepted")
+		}
+	}
+	for _, lines := range [][]q.RentalLinesRow{nil, {{Rentable: true, DayRateCents: new(int64(99)), Quantity: 1}}} {
+		v := gen.Quote{Days: 1, Settings: gen.QuoteSettings{Discount: &gen.Discount{Reason: "Voucher", AmountCents: new(int64(100))}}}
+		calculate(&v, lines)
+		if v.NetCents != nil {
+			t.Error("invalid total")
+		}
+	}
+}
