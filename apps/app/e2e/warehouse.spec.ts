@@ -550,3 +550,68 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await expect(label('note')).toHaveValue('Local edit')
   })
 }
+
+test('review only the selected case and refresh oversized contents on conflict', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(process.env.CASECOUNT_TEST_URL + '/en-US/sign-in')
+  await page.getByRole('link', { name: /Crew ID/ }).click()
+  await page.getByRole('button', { name: 'Add equipment' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Tour case')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByLabel('Quantity', { exact: true }).fill('1')
+  await page.getByRole('button', { name: 'Add units' }).click()
+  const toggle = page.getByText('Location and history', { exact: true })
+  let size = 1
+  let requests = 0
+  let root = ''
+  await page.route('**/positions?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    root ||= params.get('root') || ''
+    expect(root).toBeTruthy()
+    expect(params.get('root')).toBe(root)
+    requests++
+    const id = (n: number) => (n ? '019b72cd-bdce-7541-8069-' + String(n).padStart(12, '0') : root)
+    const start = Number(params.get('cursor')?.slice(-12) ?? -1) + 1
+    const end = Math.min(size, start + Number(params.get('limit')))
+    const items = Array.from({ length: end - start }, (_, i) => {
+      const n = start + i
+      return {
+        id: id(n),
+        name: 'Tour case',
+        number: n + 1,
+        kind: 'case',
+        state: 'ready',
+        version: '1:ready:case',
+        destination: 'warehouse',
+        parent_id: n ? id(n - 1) : undefined,
+        parents: Array.from({ length: n }, (_, j) => id(n - 1 - j)),
+      }
+    })
+    await route.fulfill({ json: { items, next_cursor: end < size ? id(end - 1) : undefined } })
+  })
+  await toggle.click()
+  await expect(page.getByText('Selected units including contents · 1', { exact: true })).toBeVisible()
+  expect(requests).toBe(1)
+  await page.getByRole('combobox').first().selectOption('service')
+  await page.route('**/movements', async (route) => {
+    size = 20000
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      json: { status: 409, code: 'stale_move', detail: 'stale move' },
+    })
+  })
+  await page.getByRole('button', { name: 'Send to service' }).click()
+  await expect(page.getByText(/Equipment or job changed/)).toBeVisible()
+  await expect(page.getByText(/Select up to 100 units/)).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('button', { name: 'Send to service' })).toBeDisabled()
+  expect(requests).toBeLessThanOrEqual(12)
+  await toggle.click()
+  size = 1000
+  await toggle.click()
+  await expect(page.getByText('Selected units including contents · 1000', { exact: true })).toBeVisible({
+    timeout: 10000,
+  })
+  await expect(page.getByText(/Tour case · Unit 1000/).last()).toBeVisible()
+  expect((await page.locator('body').innerText()).length).toBeLessThan(100000)
+})

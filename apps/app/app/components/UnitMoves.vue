@@ -22,33 +22,44 @@ const busy = ref(false),
   locationId = ref(''),
   target = ref(''),
   accepted = ref(false)
-const rows = ref<Position[]>([]),
-  locations = ref<Models['Location'][]>([]),
+const { positions, handover, contents } = usePositions(() => props.business)
+const choices = shallowRef<Position[]>([])
+const next = ref<string>()
+const outstanding = shallowRef<Position[]>([])
+const selected = shallowRef<Position[]>([])
+const parent = shallowRef<Position>()
+const locations = ref<Models['Location'][]>([]),
   history = ref<Models['Event'][]>([])
 const chosen = ref<string[]>([]),
   exceptions = ref<Record<string, '' | 'missing' | 'defective'>>({})
 const action = ref<Move['action']>(props.job ? 'checkout' : 'place')
-const current = computed(() => rows.value.find((u) => u.id === props.unit))
-const outstanding = computed(() =>
-  rows.value.filter((u) => u.job_id === props.job && ['out', 'missing'].includes(u.destination)),
-)
-const candidates = computed(() =>
-  action.value === 'checkout'
-    ? rows.value.filter((u) => u.state === 'ready' && u.destination === 'warehouse')
-    : outstanding.value,
-)
-const selected = computed(() =>
-  rows.value.filter((u) => chosen.value.includes(u.id) || u.parents.some((id) => chosen.value.includes(id))),
-)
+const byId = computed(() => {
+  const index = new Map<string, Position>()
+  if (parent.value) index.set(parent.value.id, parent.value)
+  for (const list of [choices.value, outstanding.value, selected.value])
+    for (const row of list) index.set(row.id, row)
+  return index
+})
+const current = computed(() => (props.unit ? byId.value.get(props.unit) : undefined))
+const candidates = computed(() => {
+  if (action.value !== 'checkout') return outstanding.value
+  const ids = new Set([...choices.value.map((u) => u.id), ...chosen.value])
+  return [...ids]
+    .map((id) => byId.value.get(id))
+    .filter((u): u is Position => !!u && u.state === 'ready' && u.destination === 'warehouse')
+})
 const tooLarge = computed(() => exceedsMoveLimit(chosen.value.length, selected.value.length))
 const extras = computed(() =>
-  action.value === 'checkout' ? moveExtras(plan.value?.lines ?? [], outstanding.value, selected.value) : [],
+  action.value === 'checkout' && !tooLarge.value
+    ? moveExtras(plan.value?.lines ?? [], outstanding.value, selected.value)
+    : [],
 )
-const containers = computed(() =>
-  rows.value.filter(
-    (u) => u.kind && u.destination === 'warehouse' && u.state !== 'retired' && !selected.value.includes(u),
-  ),
-)
+const containers = computed(() => {
+  const excluded = new Set(selected.value.map((u) => u.id))
+  return choices.value.filter(
+    (u) => u.kind && u.destination === 'warehouse' && u.state !== 'retired' && !excluded.has(u.id),
+  )
+})
 const actions = computed<Move['action'][]>(() => {
   if (props.job) return ['checkout', 'return', 'lost']
   const u = current.value
@@ -63,7 +74,7 @@ function name(u: Position) {
   return u.name + ' · ' + t('number') + ' ' + u.number
 }
 function describe(id: string) {
-  const u = rows.value.find((v) => v.id === id)
+  const u = byId.value.get(id)
   return u ? name(u) : id
 }
 function destination(u: Position | Models['Event']) {
@@ -86,27 +97,64 @@ async function pages<T>(get: (cursor?: string) => Promise<{ items: T[]; next_cur
   return items
 }
 let prior: Move | undefined
-function reset() {
+async function more() {
+  const page = await positions(undefined, next.value, 25)
+  choices.value = [...choices.value, ...page.items]
+  next.value = page.next_cursor
+}
+async function review() {
   accepted.value = false
+  if (props.job && action.value !== 'checkout') {
+    const ids = new Set(chosen.value)
+    selected.value = outstanding.value.filter((u) => ids.has(u.id) || u.parents.some((id) => ids.has(id)))
+    return
+  }
+  selected.value = []
+  selected.value = await contents(chosen.value)
+}
+async function reset(keep = false) {
   exceptions.value = {}
   target.value = ''
   locationId.value = ''
-  chosen.value = props.unit
-    ? [props.unit]
-    : action.value === 'checkout'
-      ? candidates.value.filter((u) => plan.value?.lines.some((l) => l.picks.includes(u.id))).map((u) => u.id)
-      : []
+  if (!keep)
+    chosen.value = props.unit
+      ? [props.unit]
+      : action.value === 'checkout'
+        ? (plan.value?.lines.flatMap((l) => l.picks) ?? [])
+        : []
+  if (props.job) {
+    if (action.value !== 'checkout') {
+      const ids = new Set(outstanding.value.map((u) => u.id))
+      chosen.value = chosen.value.filter((id) => ids.has(id))
+    }
+    const count = chosen.value.length
+    await review()
+    if (action.value === 'checkout' && !tooLarge.value) {
+      const available = new Set(candidates.value.map((u) => u.id))
+      chosen.value = chosen.value.filter((id) => available.has(id))
+      if (!chosen.value.length) selected.value = []
+      else if (count !== chosen.value.length) await review()
+    }
+  }
+  if (['pack', 'checkout'].includes(action.value) && !choices.value.length && !next.value) await more()
 }
-watch(action, reset)
-watch(
-  chosen,
-  () => {
-    accepted.value = false
-  },
-  { deep: true },
-)
-async function load() {
+async function update(read: () => Promise<void>) {
+  busy.value = true
+  message.value = ''
+  try {
+    await read()
+  } catch {
+    loaded.value = false
+    message.value = 'error'
+  } finally {
+    busy.value = false
+  }
+}
+async function load(keep = false) {
   loaded.value = false
+  choices.value = []
+  next.value = undefined
+  parent.value = undefined
   if (props.job) {
     plan.value = await readPlan(props.business, props.job)
     if (plan.value.state !== 'confirmed') {
@@ -114,14 +162,13 @@ async function load() {
       return
     }
   }
-  if (props.job || props.unit)
-    rows.value = await pages(async (cursor) =>
-      unwrap(
-        await $api.GET('/v1/businesses/{business_id}/positions', {
-          params: { path, query: { cursor, limit: 100 } },
-        }),
-      ),
-    )
+  if (props.job) outstanding.value = await pages((cursor) => handover(props.job!, cursor))
+  if (props.unit) {
+    chosen.value = [props.unit]
+    await review()
+    const id = current.value?.parent_id
+    if (id) parent.value = (await positions(id, undefined, 10)).items.find((u) => u.id === id)
+  }
   locations.value = await pages(async (cursor) =>
     unwrap(
       await $api.GET('/v1/businesses/{business_id}/locations', {
@@ -137,8 +184,8 @@ async function load() {
         }),
       ),
     )
-  action.value = actions.value[0] ?? 'place'
-  reset()
+  if (!keep || !actions.value.includes(action.value)) action.value = actions.value[0] ?? 'place'
+  await reset(keep)
   loaded.value = true
 }
 async function run(write?: () => Promise<void>) {
@@ -159,7 +206,7 @@ async function run(write?: () => Promise<void>) {
     if (message.value !== 'failed') {
       prior = undefined
       try {
-        await load()
+        await load(code === 'stale_move')
       } catch {
         message.value = 'error'
       }
@@ -249,7 +296,9 @@ function submit() {
         </template>
         <template v-if="current">
           <strong>{{ name(current) }} · {{ destination(current) }}</strong>
-          <p v-if="current.parents.length">{{ current.parents.map(describe).join(' → ') }}</p>
+          <p v-if="current.parents.length">
+            {{ describe(current.parents[0]!) + (current.parents.length > 1 ? ' → …' : '') }}
+          </p>
           <NuxtLink
             v-if="current.job_id && ['out', 'missing'].includes(current.destination)"
             :to="local('/jobs/' + current.job_id)"
@@ -271,7 +320,7 @@ function submit() {
         <template v-if="actions.length">
           <label
             >{{ t('movement')
-            }}<select v-model="action">
+            }}<select v-model="action" @change="update(() => reset())">
               <option v-for="a in actions" :key="a" :value="a">{{ verb(a) }}</option>
             </select></label
           >
@@ -293,18 +342,23 @@ function submit() {
           >
           <div v-if="job" class="choices">
             <label v-for="u in candidates" :key="u.id" class="row"
-              ><input v-model="chosen" type="checkbox" :value="u.id" />{{ name(u) }} ·
-              {{ destination(u) }}</label
+              ><input v-model="chosen" type="checkbox" :value="u.id" @change="update(review)" />{{
+                name(u)
+              }}
+              · {{ destination(u) }}</label
             >
           </div>
+          <UiButton v-if="next && ['pack', 'checkout'].includes(action)" @click="update(more)">{{
+            t('next')
+          }}</UiButton>
         </template>
       </div>
       <div v-if="job || unit">
-        <strong>{{ t('contents', { n: selected.length }) }}</strong>
+        <strong>{{ t('contents', { n: tooLarge ? '…' : selected.length }) }}</strong>
         <p v-if="tooLarge" role="alert">{{ t('moveLimit') }}</p>
-        <div v-for="u in selected" :key="u.id">
+        <div v-for="u in tooLarge ? [] : selected" :key="u.id">
           {{ name(u) }} · {{ t(u.state) }} <strong v-if="extras.includes(u.id)">{{ t('extra') }}</strong>
-          <small v-if="u.parents.length">{{ u.parents.map(describe).join(' → ') }}</small>
+          <small v-if="u.parent_id && u.id !== unit">{{ describe(u.parent_id) }}</small>
           <label v-if="action === 'return'"
             >{{ t('outcome') }} {{ u.number
             }}<select v-model="exceptions[u.id]">
