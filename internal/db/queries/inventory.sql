@@ -70,7 +70,7 @@ UPDATE units SET serial_number=coalesce(sqlc.narg(serial_number),serial_number),
 state=coalesce(sqlc.narg(state),state),updated_at=now() WHERE business_id=$1 AND id=$2 RETURNING product_id;
 
 -- name: Change :exec
-INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6);
+INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,sqlc.arg(created_by)::uuid);
 
 -- name: Changes :many
 SELECT id,delta,reason,note,created_by,created_at FROM stock_changes WHERE business_id=$1 AND product_id=$2 AND id>$3 ORDER BY id LIMIT $4;

@@ -1381,6 +1381,7 @@ components:
           maxLength: 1000
           example: Warehouse
         created_by:
+          nullable: true
           type: string
           format: uuid
           example: 019b72cd-bdce-7541-8069-78490982a211

@@ -526,7 +526,7 @@ export interface components {
              * Format: uuid
              * @example 019b72cd-bdce-7541-8069-78490982a211
              */
-            created_by: string;
+            created_by: string | null;
             /**
              * Format: date-time
              * @example 2026-12-29T12:00:00Z

@@ -11,11 +11,13 @@ import (
 )
 
 type Business struct {
-	ID             uuid.UUID `json:"id"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	Name           string    `json:"name"`
-	NextUnitNumber int32     `json:"next_unit_number"`
+	ID               uuid.UUID `json:"id"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	Name             string    `json:"name"`
+	NextUnitNumber   int32     `json:"next_unit_number"`
+	OwnerInitialized bool      `json:"owner_initialized"`
+	PendingOwner     *string   `json:"pending_owner"`
 }
 
 type BusinessMember struct {
@@ -24,6 +26,7 @@ type BusinessMember struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 	BusinessID uuid.UUID `json:"business_id"`
 	UserID     uuid.UUID `json:"user_id"`
+	Role       string    `json:"role"`
 }
 
 type Job struct {
@@ -74,16 +77,16 @@ type Product struct {
 }
 
 type StockChange struct {
-	ID         uuid.UUID `json:"id"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	BusinessID uuid.UUID `json:"business_id"`
-	Delta      int32     `json:"delta"`
-	Reason     string    `json:"reason"`
-	Note       string    `json:"note"`
-	CreatedBy  uuid.UUID `json:"created_by"`
-	ProductID  uuid.UUID `json:"product_id"`
-	Tracking   string    `json:"tracking"`
+	ID         uuid.UUID  `json:"id"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	BusinessID uuid.UUID  `json:"business_id"`
+	Delta      int32      `json:"delta"`
+	Reason     string     `json:"reason"`
+	Note       string     `json:"note"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	ProductID  uuid.UUID  `json:"product_id"`
+	Tracking   string     `json:"tracking"`
 }
 
 type Unit struct {
@@ -100,9 +103,10 @@ type Unit struct {
 }
 
 type User struct {
-	ID        uuid.UUID `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Email     string    `json:"email"`
-	Name      string    `json:"name"`
+	ID                uuid.UUID `json:"id"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	Email             string    `json:"email"`
+	Name              string    `json:"name"`
+	InvitationBinding uuid.UUID `json:"invitation_binding"`
 }

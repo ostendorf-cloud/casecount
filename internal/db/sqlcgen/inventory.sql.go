@@ -122,7 +122,7 @@ func (q *Queries) Businesses(ctx context.Context) ([]BusinessesRow, error) {
 }
 
 const change = `-- name: Change :exec
-INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6)
+INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6::uuid)
 `
 
 type ChangeParams struct {
@@ -158,12 +158,12 @@ type ChangesParams struct {
 }
 
 type ChangesRow struct {
-	ID        uuid.UUID `json:"id"`
-	Delta     int32     `json:"delta"`
-	Reason    string    `json:"reason"`
-	Note      string    `json:"note"`
-	CreatedBy uuid.UUID `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID  `json:"id"`
+	Delta     int32      `json:"delta"`
+	Reason    string     `json:"reason"`
+	Note      string     `json:"note"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 func (q *Queries) Changes(ctx context.Context, arg ChangesParams) ([]ChangesRow, error) {

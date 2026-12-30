@@ -334,7 +334,7 @@ type Change struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// CreatedBy Example: 019b72cd-bdce-7541-8069-78490982a211
-	CreatedBy openapi_types.UUID `json:"created_by"`
+	CreatedBy *openapi_types.UUID `json:"created_by"`
 
 	// Delta Example: 1
 	Delta int32 `json:"delta"`
