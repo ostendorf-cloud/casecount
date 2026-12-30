@@ -398,6 +398,42 @@ type Figures struct {
 	Items []Availability `json:"items"`
 }
 
+// Invitation Invitation fields for business membership.
+type Invitation struct {
+	// Email Example: crew@example.org
+	Email *openapi_types.Email `json:"email,omitempty"`
+
+	// ExpiresAt Example: 2027-01-01T10:00:00Z
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
+	Id openapi_types.UUID `json:"id"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
+// InvitationPage InvitationPage fields for business membership.
+type InvitationPage struct {
+	Items []Invitation `json:"items"`
+
+	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
+	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
+}
+
+// Invite Invite fields for business membership.
+type Invite struct {
+	// Email Example: crew@example.org
+	Email openapi_types.Email `json:"email"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
+}
+
 // Issue Jobs appear once per kind and unit at their first affected interval. Their dates identify all later intervals they overlap. A page may continue the last interval with additional jobs.
 type Issue struct {
 	// FirstDay Example: 2027-01-01
@@ -457,6 +493,12 @@ type JobSummary struct {
 
 // JobSummaryState Example: draft
 type JobSummaryState string
+
+// Link Link fields for business membership.
+type Link struct {
+	// Url Example: https://example.org/join
+	Url string `json:"url"`
+}
 
 // Me Me fields for warehouse inventory.
 type Me struct {
@@ -792,6 +834,12 @@ type AvailabilityParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListInvitationsParams defines parameters for ListInvitations.
+type ListInvitationsParams struct {
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
 	// Limit Maximum number of results per page.
@@ -855,6 +903,9 @@ type ListUnitsParams struct {
 // AvailabilityJSONRequestBody defines body for Availability for application/json ContentType.
 type AvailabilityJSONRequestBody = Period
 
+// InviteMemberJSONRequestBody defines body for InviteMember for application/json ContentType.
+type InviteMemberJSONRequestBody = Invite
+
 // CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
 type CreateJobJSONRequestBody = Plan
 
@@ -887,6 +938,15 @@ type ServerInterface interface {
 	// Availability Check free equipment across inclusive days
 	// (POST /v1/businesses/{business_id}/availability)
 	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params AvailabilityParams)
+	// ListInvitations List open invitations without proofs
+	// (GET /v1/businesses/{business_id}/invitations)
+	ListInvitations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListInvitationsParams)
+	// InviteMember Create a single-use invitation valid for seven days
+	// (POST /v1/businesses/{business_id}/invitations)
+	InviteMember(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// RevokeInvitation Revoke an invitation
+	// (DELETE /v1/businesses/{business_id}/invitations/{invitation_id})
+	RevokeInvitation(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, invitationId openapi_types.UUID)
 	// ListJobs List jobs
 	// (GET /v1/businesses/{business_id}/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListJobsParams)
@@ -994,6 +1054,109 @@ func (siw *ServerInterfaceWrapper) Availability(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Availability(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInvitations operation middleware
+func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInvitationsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInvitations(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InviteMember operation middleware
+func (siw *ServerInterfaceWrapper) InviteMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.InviteMember(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeInvitation operation middleware
+func (siw *ServerInterfaceWrapper) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "invitation_id" -------------
+	var invitationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitation_id", r.PathValue("invitation_id"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeInvitation(w, r, businessId, invitationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1970,6 +2133,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations/{invitation_id}", wrapper.RevokeInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations", wrapper.ListInvitations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/invitations", wrapper.InviteMember)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/businesses/{business_id}/leave", wrapper.LeaveBusiness)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.RemoveMember)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/businesses/{business_id}/members/{user_id}", wrapper.ChangeRole)

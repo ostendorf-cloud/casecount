@@ -4,6 +4,150 @@
  */
 
 export interface paths {
+    "/v1/oidc/crew/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete provider authentication
+         * @description Check browser binding and state, then redirect to the join or deletion confirmation page.
+         */
+        get: operations["completeProvider"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/deletion/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable this account after fresh browser authentication
+         * @description Disable this account after fresh browser authentication. Requires a current session and permission in this business.
+         */
+        post: operations["confirmDeletion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/deletion/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request fresh authentication to delete this account
+         * @description Request fresh authentication to delete this account. Requires a current session and permission in this business.
+         */
+        post: operations["startDeletion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invitation/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the invitation attached to this session
+         * @description Confirm the invitation attached to this session. Requires a current session and permission in this business.
+         */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invitation/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a link and start provider sign-in
+         * @description Accept a link and start provider sign-in. Requires the public Origin and a proof from the link fragment.
+         */
+        post: operations["startInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an invitation
+         * @description Revoke an invitation. Requires a current session and permission in this business.
+         */
+        delete: operations["revokeInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List open invitations without proofs
+         * @description List open invitations without proofs. Requires a current session and permission in this business.
+         */
+        get: operations["listInvitations"];
+        put?: never;
+        /**
+         * Create a single-use invitation valid for seven days
+         * @description Create a single-use invitation valid for seven days. Requires a current session and permission in this business.
+         */
+        post: operations["inviteMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/leave": {
         parameters: {
             query?: never;
@@ -396,6 +540,63 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Confirmation fields for business membership. */
+        Confirmation: {
+            /**
+             * @example true
+             * @enum {boolean}
+             */
+            confirm: true;
+        };
+        /** @description Join fields for business membership. */
+        Join: {
+            proof: string;
+        };
+        /** @description Link fields for business membership. */
+        Link: {
+            /**
+             * Format: uri
+             * @example https://example.org/join
+             */
+            url: string;
+        };
+        /** @description InvitationPage fields for business membership. */
+        InvitationPage: {
+            items: components["schemas"]["Invitation"][];
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            next_cursor?: string;
+        };
+        /** @description Invitation fields for business membership. */
+        Invitation: {
+            /**
+             * Format: uuid
+             * @example 019b72cd-bdce-7541-8069-78490982a211
+             */
+            id: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Format: email
+             * @example crew@example.org
+             */
+            email?: string;
+            /**
+             * Format: date-time
+             * @example 2027-01-01T10:00:00Z
+             */
+            expires_at: string;
+        };
+        /** @description Invite fields for business membership. */
+        Invite: {
+            /**
+             * Format: email
+             * @example crew@example.org
+             */
+            email: string;
+            role: components["schemas"]["Role"];
+        };
         /** @description MemberPage fields for business membership. */
         MemberPage: {
             items: components["schemas"]["Member"][];
@@ -891,6 +1092,280 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    completeProvider: {
+        parameters: {
+            query: {
+                /** @description Browser attempt identifier. */
+                state: string;
+                /** @description Single-use provider code. */
+                code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Continue in the browser. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication refused. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Disable this account after fresh browser authentication */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fresh authentication to delete this account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Confirm the invitation attached to this session */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Join"];
+            };
+        };
+        responses: {
+            /** @description Accept a link and start provider sign-in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+                /**
+                 * @description Identifier of the invitation.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoke an invitation */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Last ID of the previous page.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List open invitations without proofs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    inviteMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifier of the business.
+                 * @example 019b72cd-bdce-7541-8069-78490982a211
+                 */
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Invite"];
+            };
+        };
+        responses: {
+            /** @description Create a single-use invitation valid for seven days */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Link"];
+                };
+            };
+            /** @description Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     leaveBusiness: {
         parameters: {
             query?: never;

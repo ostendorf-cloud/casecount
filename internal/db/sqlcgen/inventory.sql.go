@@ -106,6 +106,17 @@ func (q *Queries) Businesses(ctx context.Context) ([]BusinessesRow, error) {
 	return items, nil
 }
 
+const canDelete = `-- name: CanDelete :one
+SELECT can_delete($1::uuid)::boolean
+`
+
+func (q *Queries) CanDelete(ctx context.Context, person uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, canDelete, person)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const change = `-- name: Change :exec
 INSERT INTO stock_changes(business_id,product_id,delta,reason,note,created_by) VALUES($1,$2,$3,$4,$5,$6::uuid)
 `
@@ -181,6 +192,15 @@ func (q *Queries) Changes(ctx context.Context, arg ChangesParams) ([]ChangesRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const cleanupAccount = `-- name: CleanupAccount :exec
+SELECT cleanup_account($1::uuid)
+`
+
+func (q *Queries) CleanupAccount(ctx context.Context, person uuid.UUID) error {
+	_, err := q.db.Exec(ctx, cleanupAccount, person)
+	return err
 }
 
 const createProduct = `-- name: CreateProduct :one
@@ -265,6 +285,29 @@ func (q *Queries) EditUnit(ctx context.Context, arg EditUnitParams) (uuid.UUID, 
 	var product_id uuid.UUID
 	err := row.Scan(&product_id)
 	return product_id, err
+}
+
+const grantInvitation = `-- name: GrantInvitation :exec
+SELECT grant_invitation($1::uuid,$2::uuid,$3::uuid,$4::text,$5::uuid)
+`
+
+type GrantInvitationParams struct {
+	Invitation uuid.UUID `json:"invitation"`
+	Person     uuid.UUID `json:"person"`
+	Business   uuid.UUID `json:"business"`
+	MemberRole string    `json:"member_role"`
+	Binding    uuid.UUID `json:"binding"`
+}
+
+func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams) error {
+	_, err := q.db.Exec(ctx, grantInvitation,
+		arg.Invitation,
+		arg.Person,
+		arg.Business,
+		arg.MemberRole,
+		arg.Binding,
+	)
+	return err
 }
 
 const lockBusiness = `-- name: LockBusiness :one
@@ -481,6 +524,22 @@ func (q *Queries) Products(ctx context.Context, arg ProductsParams) ([]ProductsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const recipient = `-- name: Recipient :one
+SELECT recipient($1::uuid,$2::text)::uuid
+`
+
+type RecipientParams struct {
+	Business uuid.UUID `json:"business"`
+	Address  string    `json:"address"`
+}
+
+func (q *Queries) Recipient(ctx context.Context, arg RecipientParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, recipient, arg.Business, arg.Address)
+	var column_1 uuid.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const signIn = `-- name: SignIn :exec

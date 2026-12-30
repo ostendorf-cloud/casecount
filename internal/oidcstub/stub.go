@@ -130,6 +130,17 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid redirect address", http.StatusInternalServerError)
 		return
 	}
+	if q.Get("max_age") == "0" {
+		// OIDC auth_time has second precision and must follow the challenge.
+		now := time.Now()
+		timer := time.NewTimer(now.Truncate(time.Second).Add(time.Second).Sub(now))
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	code := rand.Text()
 	s.mu.Lock()
 	s.grants[code] = grant{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: o.RedirectURLs[i], claims: maps.Clone(o.Claims)}

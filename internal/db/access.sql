@@ -148,3 +148,41 @@ REVOKE ALL ON FUNCTION public.is_owner(uuid), public.last_owner(uuid,uuid),publi
  public.change_membership(uuid,uuid,text), public.can_delete(uuid), public.cleanup_account(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.members(uuid,uuid),public.change_membership(uuid,uuid,text) TO casecount_app;
 GRANT EXECUTE ON FUNCTION public.can_delete(uuid),public.cleanup_account(uuid) TO casecount_accounts;
+
+CREATE OR REPLACE FUNCTION public.recipient(b uuid,address text) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE binding uuid;
+BEGIN
+ IF NOT public.is_owner(b) THEN RAISE EXCEPTION 'forbidden'; END IF;
+ binding:=(SELECT u.invitation_binding FROM public.users u JOIN accounts_go.accounts a ON a.id=u.id
+  WHERE lower(u.email)=lower(address) AND lower(a.email)=lower(address) AND a.deleted_at IS NULL);
+ RETURN coalesce(binding,'00000000-0000-0000-0000-000000000000'::uuid);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.grant_invitation(invitation uuid,person uuid,b uuid,member_role text,binding uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE address text; recipient_email text; display_name text;
+BEGIN
+ PERFORM FROM public.businesses WHERE id=b FOR UPDATE;
+ SELECT a.email,coalesce(p.display_name,'') INTO STRICT address,display_name
+ FROM accounts_go.accounts a LEFT JOIN accounts_go.account_profiles p ON p.account_id=a.id
+ WHERE a.id=person AND a.deleted_at IS NULL;
+ SELECT i.email_key INTO STRICT recipient_email FROM accounts_go.invitations i
+ JOIN accounts_go.invitation_acceptances x ON x.invitation_id=i.id
+ WHERE i.id=invitation AND i.scope=b::text AND x.account_id=person AND i.max_uses=1
+ AND i.payload->>'business'=b::text AND i.payload->>'role'=member_role AND i.payload->>'binding'=binding::text;
+ IF recipient_email IS NULL THEN
+  IF NOT EXISTS(SELECT FROM public.users u WHERE u.id=person AND u.invitation_binding=binding AND lower(u.email)=lower(address)) THEN
+   RAISE EXCEPTION 'recipient mismatch';
+  END IF;
+ ELSE
+  IF recipient_email<>lower(address) OR binding<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+   RAISE EXCEPTION 'address mismatch';
+  END IF;
+  INSERT INTO public.users(id,email,name) VALUES(person,address,display_name) ON CONFLICT(id) DO NOTHING;
+ END IF;
+ INSERT INTO public.business_members(business_id,user_id,role) VALUES(b,person,member_role);
+END $$;
+REVOKE ALL ON FUNCTION public.recipient(uuid,text),public.grant_invitation(uuid,uuid,uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.recipient(uuid,text) TO casecount_app;
+GRANT EXECUTE ON FUNCTION public.grant_invitation(uuid,uuid,uuid,text,uuid) TO casecount_accounts;

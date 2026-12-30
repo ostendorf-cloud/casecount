@@ -24,7 +24,10 @@ import (
 	"time"
 )
 
-type server struct{ pool *pgxpool.Pool }
+type server struct {
+	pool *pgxpool.Pool
+	auth *auth.Service
+}
 type principal struct{}
 
 func person(r *http.Request) accounts.Account {
@@ -32,7 +35,7 @@ func person(r *http.Request) accounts.Account {
 }
 func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 	mux := http.NewServeMux()
-	gen.HandlerWithOptions(server{p}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
+	gen.HandlerWithOptions(server{p, s}, gen.StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) { fail(w, errInvalid) }})
 	mux.HandleFunc("POST /v1/auth/sign-out", func(w http.ResponseWriter, r *http.Request) {
 		if s.Logout(w, r) != nil {
 			problem(w, 403, "forbidden")
@@ -40,6 +43,9 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		w.WriteHeader(204)
 	})
+	mux.HandleFunc("POST /v1/account/deletion/start", func(w http.ResponseWriter, r *http.Request) { beginFlow(w, r, s, true) })
+	mux.HandleFunc("POST /v1/account/deletion/confirm", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, true) })
+	mux.HandleFunc("POST /v1/invitation/accept", func(w http.ResponseWriter, r *http.Request) { confirmFlow(w, r, s, false) })
 	limiter := auth.NewLimiter(30, time.Minute, time.Now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -53,8 +59,31 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
+		if strings.Contains(r.URL.Path, "/invitation") || strings.HasPrefix(r.URL.Path, "/v1/account/") || strings.HasPrefix(r.URL.Path, "/v1/oidc/") {
+			if ok, _ := limiter.Allow(auth.ClientKey(r, c.ProxyHeader)); !ok {
+				problem(w, 429, "forbidden")
+				return
+			}
+		}
+		if r.Method == "POST" && r.URL.Path == "/v1/invitation/start" {
+			if r.Header.Get("Origin") != c.Public {
+				fail(w, errForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			beginFlow(w, r, s, false)
+			return
+		}
 		if r.Method == "GET" {
 			switch r.URL.Path {
+			case "/v1/oidc/crew/callback":
+				target, e := s.Complete(w, r)
+				if e != nil {
+					problem(w, 401, "unauthorized")
+					return
+				}
+				http.Redirect(w, r, target, http.StatusSeeOther)
+				return
 			case "/healthz":
 				w.WriteHeader(200)
 				return

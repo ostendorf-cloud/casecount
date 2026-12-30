@@ -45,11 +45,14 @@ func New(ctx context.Context, c config.Config, app, account *pgxpool.Pool) (*Ser
 		s.prefix = ""
 	}
 	s.service, e = accounts.New(accounts.Config{Store: store, Clock: clock{}, Lifetime: 12 * time.Hour, AllowLoopbackHTTP: c.Local,
-		Admit: func(_ context.Context, a accounts.Account) bool { return true }, Allow: func(context.Context, string) bool { return true }})
+		Admit: func(ctx context.Context, _ accounts.Account) bool {
+			verified, provider := accounts.ProviderEmailVerified(ctx)
+			return !provider || verified
+		}, Allow: func(context.Context, string) bool { return true }})
 	if e != nil {
 		return nil, e
 	}
-	s.service, e = s.service.WithSignInPolicy(accounts.SignInPolicy{SignupMode: accounts.SignupClosed})
+	e = s.configure(ctx, account)
 	if e != nil {
 		return nil, e
 	}

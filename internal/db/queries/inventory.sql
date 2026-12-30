@@ -89,3 +89,15 @@ SELECT members(sqlc.arg(business)::uuid,sqlc.arg(after_id)::uuid)::jsonb;
 
 -- name: MembershipChange :one
 SELECT change_membership(sqlc.arg(business)::uuid,sqlc.arg(person)::uuid,sqlc.arg(new_role)::text)::text;
+
+-- name: Recipient :one
+SELECT recipient(sqlc.arg(business)::uuid,sqlc.arg(address)::text)::uuid;
+
+-- name: GrantInvitation :exec
+SELECT grant_invitation(sqlc.arg(invitation)::uuid,sqlc.arg(person)::uuid,sqlc.arg(business)::uuid,sqlc.arg(member_role)::text,sqlc.arg(binding)::uuid);
+
+-- name: CanDelete :one
+SELECT can_delete(sqlc.arg(person)::uuid)::boolean;
+
+-- name: CleanupAccount :exec
+SELECT cleanup_account(sqlc.arg(person)::uuid);

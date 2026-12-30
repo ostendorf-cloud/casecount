@@ -19,6 +19,217 @@ tags:
 security:
   - session: []
 paths:
+  /v1/oidc/crew/callback:
+    get:
+      operationId: completeProvider
+      summary: Complete provider authentication
+      description: Check browser binding and state, then redirect to the join or deletion confirmation page.
+      tags: [Authentication]
+      security: []
+      parameters:
+        - {in: query, name: state, required: true, schema: {type: string}, description: Browser attempt identifier.}
+        - {in: query, name: code, schema: {type: string}, description: Single-use provider code.}
+      responses:
+        "303":
+          description: Continue in the browser.
+        default:
+          description: Authentication refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/account/deletion/confirm:
+    post:
+      operationId: confirmDeletion
+      summary: Disable this account after fresh browser authentication
+      description: Disable this account after fresh browser authentication. Requires a current session and permission in this business.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Confirmation"
+      responses:
+        "204":
+          description: Disable this account after fresh browser authentication
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/account/deletion/start:
+    post:
+      operationId: startDeletion
+      summary: Request fresh authentication to delete this account
+      description: Request fresh authentication to delete this account. Requires a current session and permission in this business.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      responses:
+        "200":
+          description: Request fresh authentication to delete this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/invitation/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Confirm the invitation attached to this session
+      description: Confirm the invitation attached to this session. Requires a current session and permission in this business.
+      tags: [Authentication]
+      security:
+        - session: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Confirmation"
+      responses:
+        "204":
+          description: Confirm the invitation attached to this session
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/invitation/start:
+    post:
+      operationId: startInvitation
+      summary: Accept a link and start provider sign-in
+      description: Accept a link and start provider sign-in. Requires the public Origin and a proof from the link fragment.
+      tags: [Authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Join"
+      responses:
+        "200":
+          description: Accept a link and start provider sign-in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/invitations/{invitation_id}:
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: Revoke an invitation. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: path
+          name: invitation_id
+          required: true
+          description: Identifier of the invitation.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "204":
+          description: Revoke an invitation
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/businesses/{business_id}/invitations:
+    post:
+      operationId: inviteMember
+      summary: Create a single-use invitation valid for seven days
+      description: Create a single-use invitation valid for seven days. Requires a current session and permission in this business.
+      tags: [Membership]
+      security:
+        - session: []
+          csrf: []
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Invite"
+      responses:
+        "200":
+          description: Create a single-use invitation valid for seven days
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    get:
+      operationId: listInvitations
+      summary: List open invitations without proofs
+      description: List open invitations without proofs. Requires a current session and permission in this business.
+      tags: [Membership]
+      parameters:
+        - in: path
+          name: business_id
+          required: true
+          description: Identifier of the business.
+          schema: {type: string, format: uuid}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        - in: query
+          name: cursor
+          description: Last ID of the previous page.
+          schema: {type: string, maxLength: 36}
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      responses:
+        "200":
+          description: List open invitations without proofs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPage"
+        default:
+          description: Request refused, including 401 for sign-in, 403 for permission, 404 for inaccessible resources or 409 for the last owner.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /v1/businesses/{business_id}/leave:
     post:
       operationId: leaveBusiness
@@ -1212,6 +1423,53 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    Confirmation:
+      type: object
+      description: Confirmation fields for business membership.
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm: {type: boolean, enum: [true], example: true}
+    Join:
+      type: object
+      description: Join fields for business membership.
+      additionalProperties: false
+      required: [proof]
+      properties:
+        proof: {type: string, writeOnly: true, maxLength: 128}
+    Link:
+      type: object
+      description: Link fields for business membership.
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {type: string, format: uri, example: "https://example.org/join"}
+    InvitationPage:
+      type: object
+      description: InvitationPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Invitation"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    Invitation:
+      type: object
+      description: Invitation fields for business membership.
+      additionalProperties: false
+      required: [id, role, expires_at]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        role: {$ref: "#/components/schemas/Role"}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        expires_at: {type: string, format: date-time, example: "2027-01-01T10:00:00Z"}
+    Invite:
+      type: object
+      description: Invite fields for business membership.
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
     MemberPage:
       type: object
       description: MemberPage fields for business membership.
