@@ -54,7 +54,7 @@ func New(t *testing.T) Cluster {
 		t.Fatal(e)
 	}
 	c := Cluster{open("casecount_migrate", "casecount"), open("casecount_app", "casecount"), open("casecount_accounts", "casecount")}
-	if e = db.Migrate(ctx, c.Owner, "Demo", false); e != nil {
+	if e = db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false); e != nil {
 		t.Fatal(e)
 	}
 	for role, p := range map[string]*pgxpool.Pool{"casecount_app": c.App, "casecount_accounts": c.Accounts} {

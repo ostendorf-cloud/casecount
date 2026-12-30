@@ -140,6 +140,8 @@ func fail(w http.ResponseWriter, e error) {
 	var pg *pgconn.PgError
 	var warning *warning
 	switch {
+	case errors.Is(e, errForbidden):
+		problem(w, 403, "forbidden")
 	case errors.Is(e, pgx.ErrNoRows):
 		problem(w, 404, "not_found")
 	case errors.As(e, &warning):
@@ -168,17 +170,55 @@ func fail(w http.ResponseWriter, e error) {
 		problem(w, 500, "internal_error")
 	}
 }
-func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, fn func(*q.Queries) (any, error)) {
+
+type permission int
+
+const (
+	self permission = iota + 1
+	view
+	equipment
+	editJob
+	manage
+)
+
+var errForbidden = errors.New("forbidden")
+
+func permits(action permission, role string) bool {
+	switch role {
+	case "owner":
+		return action == view || action == equipment || action == editJob || action == manage
+	case "warehouse":
+		return action == view || action == equipment || action == editJob
+	case "office":
+		return action == view || action == editJob
+	case "read_only":
+		return action == view
+	}
+	return false
+}
+func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, action permission, fn func(*q.Queries, string) (any, error)) {
 	ctx := r.Context()
 	var result any
 	e := db.InUserTx(ctx, s.pool, person(r).ID, func(tx *q.Queries) error {
-		if b != nil {
-			if _, e := tx.Business(ctx, *b); e != nil {
-				return e
-			}
-		}
+		var role string
 		var err error
-		result, err = fn(tx)
+		if b != nil {
+			if action != view {
+				if _, err = tx.LockBusiness(ctx, *b); err != nil {
+					return err
+				}
+			}
+			role, err = tx.Business(ctx, *b)
+			if err != nil {
+				return err
+			}
+			if !permits(action, role) {
+				return errForbidden
+			}
+		} else if action != self {
+			return errForbidden
+		}
+		result, err = fn(tx, role)
 		return err
 	})
 	if e != nil {
@@ -193,7 +233,7 @@ func (s server) do(w http.ResponseWriter, r *http.Request, b *uuid.UUID, fn func
 	_ = json.NewEncoder(w).Encode(result)
 }
 func (s server) CurrentUser(w http.ResponseWriter, r *http.Request) {
-	s.do(w, r, nil, func(tx *q.Queries) (any, error) {
+	s.do(w, r, nil, self, func(tx *q.Queries, _ string) (any, error) {
 		u := person(r)
 		name, e := tx.UserName(r.Context(), u.ID)
 		if e != nil {

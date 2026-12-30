@@ -75,7 +75,7 @@ func run(ctx context.Context, cmd string) error {
 			return e
 		}
 		defer p.Close()
-		return db.Migrate(ctx, p, c.Business, false)
+		return db.Migrate(ctx, p, c.Business, c.OwnerEmail, false)
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.Level})))
 	app, e := pgxpool.New(ctx, string(c.Database))

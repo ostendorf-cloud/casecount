@@ -8,10 +8,10 @@ tests:
     template: templates/deployment-api.yaml
     asserts:
       - equal: {path: 'spec.template.spec.containers[0].image', value: 'ghcr.io/ostendorf-cloud/casecount-api:1.2.3'}
-      - equal: {path: 'spec.template.spec.containers[0].env[10].valueFrom.secretKeyRef', value: {name: casecount-database, key: url}}
-      - equal: {path: 'spec.template.spec.containers[0].env[11].valueFrom.secretKeyRef', value: {name: casecount-database-accounts, key: url}}
-      - equal: {path: 'spec.template.spec.containers[0].env[12].valueFrom.secretKeyRef', value: {name: casecount-oidc, key: clientSecret}}
-      - lengthEqual: {path: 'spec.template.spec.containers[0].env', count: 13}
+      - equal: {path: 'spec.template.spec.containers[0].env[9].valueFrom.secretKeyRef', value: {name: casecount-database, key: url}}
+      - equal: {path: 'spec.template.spec.containers[0].env[10].valueFrom.secretKeyRef', value: {name: casecount-database-accounts, key: url}}
+      - equal: {path: 'spec.template.spec.containers[0].env[11].valueFrom.secretKeyRef', value: {name: casecount-oidc, key: clientSecret}}
+      - lengthEqual: {path: 'spec.template.spec.containers[0].env', count: 12}
       - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
       - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
       - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
@@ -52,6 +52,7 @@ tests:
               valueFrom:
                 secretKeyRef: {name: casecount-database-owner, key: url}
             - {name: CASECOUNT_BUSINESS_NAME, value: Demo}
+            - {name: CASECOUNT_OWNER_EMAIL, value: crew@example.org}
   - it: escapes dollars in literal business names
     template: templates/job-migrate.yaml
     set:

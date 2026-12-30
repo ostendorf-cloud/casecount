@@ -39,6 +39,7 @@ paths:
                 businesses:
                   - id: 019b72cd-bdce-7541-8069-78490982a211
                     name: Mixer
+                    role: owner
         default:
           description: Request refused
           content:
@@ -1086,10 +1087,17 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    Role:
+      type: string
+      enum: [owner, office, warehouse, read_only]
+      example: owner
+      description: Permissions within one business.
     Business:
       type: object
       additionalProperties: false
       properties:
+        role:
+          $ref: "#/components/schemas/Role"
         id:
           type: string
           format: uuid
@@ -1102,6 +1110,7 @@ components:
       required:
         - id
         - name
+        - role
       description: Business fields for warehouse inventory.
     Me:
       type: object

@@ -332,8 +332,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Permissions within one business.
+         * @example owner
+         * @enum {string}
+         */
+        Role: "owner" | "office" | "warehouse" | "read_only";
         /** @description Business fields for warehouse inventory. */
         Business: {
+            role: components["schemas"]["Role"];
             /**
              * Format: uuid
              * @example 019b72cd-bdce-7541-8069-78490982a211
@@ -814,7 +821,8 @@ export interface operations {
                      *       "businesses": [
                      *         {
                      *           "id": "019b72cd-bdce-7541-8069-78490982a211",
-                     *           "name": "Mixer"
+                     *           "name": "Mixer",
+                     *           "role": "owner"
                      *         }
                      *       ]
                      *     }

@@ -22,7 +22,7 @@ func (*warning) Error() string { return "reservation conflict" }
 var errStale = errors.New("stale job")
 
 func (s server) ListJobs(w http.ResponseWriter, r *http.Request, b uuid.UUID, p gen.ListJobsParams) {
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) {
 		after, n, e := bounds(p.Cursor, p.Limit)
 		if e != nil {
 			return nil, e
@@ -90,7 +90,11 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		}
 	}
 	ctx := r.Context()
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	action := editJob
+	if reading || preview {
+		action = view
+	}
+	s.do(w, r, &b, action, func(tx *q.Queries, role string) (any, error) {
 		id := val(key)
 		var old gen.Plan
 		if key != nil {
@@ -114,6 +118,10 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		}
 		if val(p.Version) != val(old.Version) {
 			return nil, errStale
+		}
+		changes := inventory.ComparePlans(old, p)
+		if !reading && !preview && !changes.Allowed(role) {
+			return nil, errForbidden
 		}
 		if old.State == "canceled" && p.State == "confirmed" || old.State == "confirmed" && p.State == "draft" {
 			return nil, errInvalid
@@ -143,7 +151,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if reading {
 			return gen.Job{Id: id, Review: review}, nil
 		}
-		if p.State == "confirmed" && inventory.ComparePlans(old, p).NeedsReview() && inventory.Conflicts(figures) {
+		if p.State == "confirmed" && changes.NeedsReview() && inventory.Conflicts(figures) {
 			digest, err := inventory.Digest(ctx, tx, b, id, review, cursor)
 			if err != nil {
 				return nil, err
@@ -202,7 +210,7 @@ func (s server) Availability(w http.ResponseWriter, r *http.Request, b uuid.UUID
 		fail(w, errCursor)
 		return
 	}
-	s.do(w, r, &b, func(tx *q.Queries) (any, error) {
+	s.do(w, r, &b, view, func(tx *q.Queries, _ string) (any, error) {
 		var v gen.Period
 		if !read(r, &v) {
 			return nil, errInvalid

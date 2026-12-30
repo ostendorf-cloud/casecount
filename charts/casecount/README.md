@@ -52,7 +52,6 @@ Kubernetes: `>=1.30.0-0`
 | api.accountsDatabaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | api.accountsDatabaseUrlSecretName | string | `""` | Name of the existing Secret that holds the connection string of the role `casecount_accounts`, which the sign-in uses (`CASECOUNT_ACCOUNTS_DATABASE_URL`). Required. |
 | api.affinity | object | `{}` | Affinity of the pod. |
-| api.allowedEmails | list | `[]` | E-mail addresses that may sign in (`CASECOUNT_ALLOWED_EMAILS`). Required. |
 | api.allowedHosts | list | `[]` | Host names the API answers to besides the one of `publicUrl` (`CASECOUNT_ALLOWED_HOSTS`). |
 | api.databaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | api.databaseUrlSecretName | string | `""` | Name of the existing Secret that holds the connection string of the role `casecount_app` (`CASECOUNT_DATABASE_URL`). Required. |
@@ -129,6 +128,7 @@ Kubernetes: `>=1.30.0-0`
 | migrate.databaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | migrate.databaseUrlSecretName | string | `""` | Name of the existing Secret that holds the connection string of the owner of the database (`CASECOUNT_MIGRATE_DATABASE_URL`). Required. |
 | migrate.deadlineSeconds | int | `240` | Seconds the Job may run. Keep it below the timeout of Helm, which is 5 minutes by default. |
+| migrate.ownerEmail | string | `""` | Verified address of the first owner (`CASECOUNT_OWNER_EMAIL`). Required. |
 | migrate.resources | object | `{}` | Resource requests and limits of the container of the Job. |
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for the API and the web app. The policies limit ingress only. |

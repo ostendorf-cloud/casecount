@@ -365,7 +365,6 @@ tasks:
       CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
       CASECOUNT_OIDC_ISSUER: http://127.0.0.1:8081
       CASECOUNT_OIDC_CLIENT_ID: casecount
-      CASECOUNT_ALLOWED_EMAILS: crew@example.org
       CASECOUNT_DATABASE_URL: postgres://casecount_app@127.0.0.1:5432/casecount?sslmode=disable
       CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@127.0.0.1:5432/casecount?sslmode=disable
     cmds:

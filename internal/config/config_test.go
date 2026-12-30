@@ -12,7 +12,7 @@ func TestLoopback(t *testing.T) {
 		t.Setenv("CASECOUNT_"+key, rand.Text())
 		t.Setenv("CASECOUNT_"+key+"_FILE", "")
 	}
-	t.Setenv("CASECOUNT_ALLOWED_EMAILS", "team@example.org")
+
 	t.Setenv("CASECOUNT_OIDC_ISSUER", "http://127.0.0.1:8081")
 	for _, origin := range []string{"https://example.org", "http://example.org", "http://127.0.0.1:3000"} {
 		t.Setenv("CASECOUNT_PUBLIC_URL", origin)
@@ -30,5 +30,22 @@ func TestLoopback(t *testing.T) {
 				t.Fatalf("provider = %q, want %q, error = %v", cfg.Provider, tc.want, err)
 			}
 		})
+	}
+}
+
+func TestOwner(t *testing.T) {
+	t.Setenv("CASECOUNT_BUSINESS_NAME", "Demo")
+	t.Setenv("CASECOUNT_MIGRATE_DATABASE_URL", rand.Text())
+	t.Setenv("CASECOUNT_MIGRATE_DATABASE_URL_FILE", "")
+	for _, address := range []string{"", "wrong", "a@example.org,b@example.org", "Crew <a@example.org>", " Team@Example.org "} {
+		t.Setenv("CASECOUNT_OWNER_EMAIL", address)
+		c, err := config.Load(true)
+		if address == " Team@Example.org " {
+			if err != nil || c.OwnerEmail != "team@example.org" {
+				t.Fatal("owner normalization failed")
+			}
+		} else if err == nil || err.Error() != "invalid owner email" {
+			t.Fatal("invalid address accepted")
+		}
 	}
 }

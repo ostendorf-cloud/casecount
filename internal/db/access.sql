@@ -47,3 +47,42 @@ BEGIN
     END LOOP;
 END
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.admit(uuid,text,text) FROM casecount_app;
+
+CREATE OR REPLACE FUNCTION public.pending(address text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+ SELECT EXISTS(SELECT FROM public.businesses WHERE pending_owner=lower(address))
+$$;
+
+CREATE OR REPLACE FUNCTION public.sign_in(person uuid,address text,display_name text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE business uuid;
+BEGIN
+ IF NOT EXISTS(SELECT FROM accounts_go.accounts a WHERE a.id=person AND a.deleted_at IS NULL AND lower(a.email)=lower(address) FOR UPDATE) THEN
+  RAISE EXCEPTION 'inactive account';
+ END IF;
+ UPDATE public.businesses SET pending_owner=NULL,updated_at=now() WHERE pending_owner=lower(address) RETURNING id INTO business;
+ INSERT INTO public.users(id,email,name) VALUES(person,address,display_name)
+ ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,updated_at=now();
+ IF business IS NOT NULL THEN
+  INSERT INTO public.business_members(business_id,user_id,role) VALUES(business,person,'owner')
+  ON CONFLICT(business_id,user_id) DO UPDATE SET role='owner',updated_at=now();
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.pending(text),public.sign_in(uuid,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pending(text),public.sign_in(uuid,text,text) TO casecount_app;
+
+CREATE OR REPLACE FUNCTION public.initialize_owner(address text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE b public.businesses; person uuid;
+BEGIN
+ SELECT * INTO STRICT b FROM public.businesses FOR UPDATE;
+ IF b.owner_initialized THEN RETURN; END IF;
+ IF address IS NULL OR address='' THEN RAISE EXCEPTION 'missing owner'; END IF;
+ person:=(SELECT u.id FROM public.users u JOIN public.business_members m ON m.user_id=u.id
+  WHERE m.business_id=b.id AND lower(u.email)=lower(address));
+ UPDATE public.business_members SET role=CASE WHEN user_id=person THEN 'owner' ELSE 'warehouse' END,updated_at=now() WHERE business_id=b.id;
+ UPDATE public.businesses SET owner_initialized=true,pending_owner=CASE WHEN person IS NULL THEN lower(address) END,updated_at=now() WHERE id=b.id;
+END $$;
+REVOKE ALL ON FUNCTION public.initialize_owner(text) FROM PUBLIC;

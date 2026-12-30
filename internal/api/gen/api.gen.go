@@ -234,6 +234,30 @@ func (e ProductEditTracking) Valid() bool {
 	}
 }
 
+// Defines values for Role.
+const (
+	Office    Role = "office"
+	Owner     Role = "owner"
+	ReadOnly  Role = "read_only"
+	Warehouse Role = "warehouse"
+)
+
+// Valid indicates whether the value is a known member of the Role enum.
+func (e Role) Valid() bool {
+	switch e {
+	case Office:
+		return true
+	case Owner:
+		return true
+	case ReadOnly:
+		return true
+	case Warehouse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnitState.
 const (
 	UnitStateDefective UnitState = "defective"
@@ -326,6 +350,11 @@ type Business struct {
 
 	// Name Example: Mixer
 	Name string `json:"name"`
+
+	// Role Permissions within one business.
+	//
+	// Example: owner
+	Role Role `json:"role"`
 }
 
 // Change Change fields for warehouse inventory.
@@ -631,6 +660,11 @@ type Review struct {
 	// Plan Plan for equipment planning.
 	Plan Plan `json:"plan"`
 }
+
+// Role Permissions within one business.
+//
+// Example: owner
+type Role string
 
 // SelectedUnit Selected Unit for equipment planning.
 type SelectedUnit struct {

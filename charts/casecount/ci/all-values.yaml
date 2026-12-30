@@ -5,7 +5,6 @@ api:
   httpRouteParentRefs: [{name: public, namespace: gateway}]
   replicaCount: 2
   resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 128Mi}}
-  allowedEmails: [crew@example.org]
   oidcIssuer: https://login.example.org/realms/crew
   oidcClientId: casecount
   databaseUrlSecretName: casecount-database
@@ -18,6 +17,7 @@ api:
   oidcName: Login
   trustedProxyHeader: X-Forwarded-For
 migrate:
+  ownerEmail: crew@example.org
   businessName: Demo
   databaseUrlSecretName: casecount-database-owner
 app:

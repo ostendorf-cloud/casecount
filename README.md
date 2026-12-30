@@ -47,7 +47,7 @@ Use a private development machine with mise and Podman Compose. For Docker Compo
 
 ## ⚙️ Settings
 
-Serve the app and `/v1` on one origin. Register `<PUBLIC_URL>/v1/auth/callback` with Keycloak. Configure a confidential client for the authorization code flow with PKCE and verified email claims. Everyone on the address list has the same rights in the one business. Reload the service after changing settings. It checks the current list on every request.
+Serve the app and `/v1` on one origin. Register `<PUBLIC_URL>/v1/auth/callback` with Keycloak. Configure a confidential client for the authorization code flow with PKCE and verified email claims. Set `CASECOUNT_OWNER_EMAIL` for migration. Only that verified address can claim initial ownership. A later migration keeps the original choice. Stop old replicas before migrating. Existing members other than the designated owner get warehouse access.
 
 See the settings for each command and image in [English](docs/04.reference/2.settings.md) or [German](docs/de/04.reference/2.settings.md). Keep migration credentials out of the serving process.
 
@@ -107,7 +107,7 @@ task --parallel check:landing-build check:landing-i18n check:landing-links check
 
 ## Self-hosting
 
-The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, the allowed email addresses, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
+The [Helm chart](charts/casecount/README.md) runs the API and web app on one origin. Set `publicUrl`, `migrate.ownerEmail`, OIDC settings and initial business name. Reference four existing Secrets for the three database roles and OIDC client. The migration hook runs before installation and upgrade. The API gets only the serving roles. The infrastructure repository manages DNS, TLS, credentials, the database, backups and rollout.
 
 ## Releases
 

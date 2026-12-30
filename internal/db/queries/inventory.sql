@@ -1,12 +1,18 @@
 -- SPDX-License-Identifier: Elastic-2.0
--- name: Admit :exec
-SELECT admit(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_name)::text);
+-- name: Pending :one
+SELECT pending(sqlc.arg(address)::text)::boolean;
+
+-- name: SignIn :exec
+SELECT sign_in(sqlc.arg(person)::uuid,sqlc.arg(address)::text,sqlc.arg(display_name)::text);
 
 -- name: Businesses :many
-SELECT id,name FROM businesses ORDER BY id LIMIT 100;
+SELECT b.id,b.name,m.role FROM businesses b JOIN business_members m ON m.business_id=b.id ORDER BY b.id LIMIT 100;
 
 -- name: Business :one
-SELECT id FROM businesses WHERE id=$1;
+SELECT role FROM business_members WHERE business_id=$1;
+
+-- name: LockBusiness :one
+SELECT id FROM businesses WHERE id=$1 FOR UPDATE;
 
 -- name: Products :many
 SELECT p.id,p.name,p.manufacturer,p.category,p.description,p.tracking,p.archived_at,

@@ -14,7 +14,7 @@ func TestMembershipMigration(t *testing.T) {
 	ctx := t.Context()
 	migrate := func(down bool) {
 		t.Helper()
-		if err := db.Migrate(ctx, c.Owner, "Demo", down); err != nil {
+		if err := db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", down); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -52,4 +52,41 @@ func TestMembershipMigration(t *testing.T) {
 	check("SELECT owner_initialized AND pending_owner='owner@example.org' FROM businesses")
 	check("SELECT role='office' FROM business_members")
 	check("SELECT count(*)=1 FROM users")
+}
+
+func TestUpgradeOwner(t *testing.T) {
+	t.Parallel()
+	c := dbtest.New(t)
+	ctx := t.Context()
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := c.Owner.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE businesses SET owner_initialized=false,pending_owner=NULL;
+ INSERT INTO users(email,name) VALUES ('Crew@example.org','First'),('crew@example.org','Second');
+ INSERT INTO business_members(business_id,user_id) SELECT b.id,u.id FROM businesses b CROSS JOIN users u`)
+	if _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); err == nil {
+		t.Fatal("ambiguous owner accepted")
+	}
+	exec("UPDATE users SET email='other@example.org' WHERE name='Second'")
+	ch := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); ch <- err }()
+	}
+	for range 2 {
+		if err := <-ch; err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("SELECT initialize_owner('other@example.org')")
+	var ok bool
+	if err := c.Owner.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(m.role=CASE WHEN u.name='First' THEN 'owner' ELSE 'warehouse' END) FROM business_members m JOIN users u ON u.id=m.user_id`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("owner changed: %v", err)
+	}
+	exec("INSERT INTO businesses(name) VALUES('Other')")
+	if _, err := c.Owner.Exec(ctx, "SELECT initialize_owner('crew@example.org')"); err == nil {
+		t.Fatal("ambiguous business accepted")
+	}
 }

@@ -16,7 +16,7 @@ import (
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"golang.org/x/oauth2"
 	"net/http"
-	"slices"
+
 	"strings"
 	"time"
 )
@@ -45,7 +45,11 @@ func New(ctx context.Context, c config.Config, app, account *pgxpool.Pool) (*Ser
 		s.prefix = ""
 	}
 	s.service, e = accounts.New(accounts.Config{Store: store, Clock: clock{}, Lifetime: 12 * time.Hour, AllowLoopbackHTTP: c.Local,
-		Admit: func(_ context.Context, a accounts.Account) bool { return s.allowed(a.Email) }, Allow: func(context.Context, string) bool { return true }})
+		Admit: func(_ context.Context, a accounts.Account) bool { return true }, Allow: func(context.Context, string) bool { return true }})
+	if e != nil {
+		return nil, e
+	}
+	s.service, e = s.service.WithSignInPolicy(accounts.SignInPolicy{SignupMode: accounts.SignupClosed})
 	if e != nil {
 		return nil, e
 	}
@@ -57,7 +61,7 @@ func New(ctx context.Context, c config.Config, app, account *pgxpool.Pool) (*Ser
 	s.oauth = oauth2.Config{ClientID: c.Client, ClientSecret: string(c.ClientSecret), Endpoint: p.Endpoint(), RedirectURL: c.Public + "/v1/auth/callback", Scopes: []string{"openid", "email", "profile"}}
 	return s, nil
 }
-func (s *Service) allowed(v string) bool { return slices.Contains(s.cfg.Allowed, strings.ToLower(v)) }
+
 func (s *Service) cookie(w http.ResponseWriter, key, v string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: s.prefix + key, Value: v, MaxAge: age, Secure: s.prefix != "", HttpOnly: true, Path: "/", SameSite: http.SameSiteLaxMode})
 }
@@ -96,17 +100,21 @@ func (s *Service) Finish(w http.ResponseWriter, r *http.Request) error {
 		Verified    bool   `json:"email_verified"`
 		Party       string `json:"azp"`
 	}
-	if id.Nonce != parts[1] || id.Claims(&claims) != nil || !claims.Verified || !s.allowed(claims.Email) || (claims.Party != "" || len(id.Audience) > 1) && claims.Party != s.cfg.Client {
+	if id.Nonce != parts[1] || id.Claims(&claims) != nil || !claims.Verified || (claims.Party != "" || len(id.Audience) > 1) && claims.Party != s.cfg.Client {
 		return accounts.ErrUnauthorized
 	}
-	grant, e := s.service.SignInVerifiedIdentity(ctx, accounts.VerifiedIdentity{Identity: accounts.Identity{Issuer: id.Issuer, Subject: id.Subject}, Email: claims.Email, AllowSignup: true})
+	pending, e := q.New(s.app).Pending(ctx, claims.Email)
+	if e != nil {
+		return e
+	}
+	grant, e := s.service.SignInVerifiedIdentity(ctx, accounts.VerifiedIdentity{Identity: accounts.Identity{Issuer: id.Issuer, Subject: id.Subject}, Email: claims.Email, AllowSignup: pending})
 	if e != nil {
 		return e
 	}
 	if !strings.EqualFold(grant.Account.Email, claims.Email) {
 		return errors.New("identity address changed")
 	}
-	if e = q.New(s.app).Admit(ctx, q.AdmitParams{Person: grant.Account.ID, Address: claims.Email, DisplayName: claims.Name}); e != nil {
+	if e = q.New(s.app).SignIn(ctx, q.SignInParams{Person: grant.Account.ID, Address: claims.Email, DisplayName: claims.Name}); e != nil {
 		return e
 	}
 	return s.service.SetSessionCookies(w, s.cfg.Public, s.prefix+"session", s.prefix+"csrf", grant)

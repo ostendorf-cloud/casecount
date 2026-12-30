@@ -41,8 +41,6 @@ api:
   shutdownTimeoutSeconds: 15
   # -- Host names the API answers to besides the one of `publicUrl` (`CASECOUNT_ALLOWED_HOSTS`).
   allowedHosts: []
-  # -- E-mail addresses that may sign in (`CASECOUNT_ALLOWED_EMAILS`). Required.
-  allowedEmails: []
   # -- Header in which a trusted proxy sends the address of the client, for example `X-Forwarded-For` (`CASECOUNT_TRUSTED_PROXY_HEADER`). Empty uses the address of the connection.
   trustedProxyHeader: ""
   # -- Issuer of the OpenID Connect provider, with `https` (`CASECOUNT_OIDC_ISSUER`). Required.
@@ -177,6 +175,8 @@ app:
 
 # The migration of the database, a Job that runs before an install and before an upgrade. It uses the image, the hardening and the scheduling of `api`.
 migrate:
+  # -- Verified address of the first owner (`CASECOUNT_OWNER_EMAIL`). Required.
+  ownerEmail: ""
   # -- Required name of the initial business.
   businessName: ""
   # -- Name of the existing Secret that holds the connection string of the owner of the database (`CASECOUNT_MIGRATE_DATABASE_URL`). Required.

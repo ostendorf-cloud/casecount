@@ -36,7 +36,7 @@ func fixture(t *testing.T, site http.Handler) (string, *oidcstub.Stub, config.Co
 	c := dbtest.New(t)
 	srv := httptest.NewUnstartedServer(nil)
 	origin := "http://" + srv.Listener.Addr().String()
-	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Allowed: []string{"crew@example.org"}, Client: "demo", ClientSecret: config.Secret(rand.Text())}
+	cfg := config.Config{Provider: "Crew ID", Public: origin, Hosts: []string{srv.Listener.Addr().String()}, Local: true, Client: "demo", ClientSecret: config.Secret(rand.Text())}
 	stub, e := oidcstub.New(oidcstub.Options{ClientID: cfg.Client, ClientSecret: string(cfg.ClientSecret), RedirectURLs: []string{origin + "/v1/auth/callback"}, Claims: claims()})
 	must(t, e)
 	provider := httptest.NewServer(stub.Handler())
@@ -57,7 +57,7 @@ func claims() map[string]any {
 	return map[string]any{"email": "crew@example.org", "sub": "demo", "name": "Crew", "email_verified": true}
 }
 func TestRouter(t *testing.T) {
-	base, stub, cfg, cluster := fixture(t, http.NotFoundHandler())
+	base, stub, _, cluster := fixture(t, http.NotFoundHandler())
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -573,9 +573,28 @@ func TestRouter(t *testing.T) {
 	request("POST", jobs, pad(encode(maxPlan), (512<<10)+1), 400, "invalid_request", nil)
 	request("POST", maxPath+"/preview", pad(encode(maxEdit.Plan), (512<<10)+1), 400, "invalid_request", nil)
 	request("PATCH", maxPath, pad(encode(maxEdit), (512<<10)+1), 400, "invalid_request", nil)
-	cfg.Allowed[0] = "removed@example.org"
-	request("GET", "/v1/me", "", 401, "unauthorized", nil)
-	cfg.Allowed[0] = "crew@example.org"
+	for _, role := range []string{"read_only", "office", "warehouse"} {
+		_, e = cluster.Owner.Exec(t.Context(), "UPDATE business_members SET role=$1 WHERE user_id=$2", role, me.Id)
+		must(t, e)
+		request("GET", "/v1/me", "", 200, "", &me)
+		if string(me.Businesses[0].Role) != role {
+			t.Fatal("stale role")
+		}
+		request("GET", products, "", 200, "", nil)
+		if role != "warehouse" {
+			request("POST", products, `{"name":"Mixer","tracking":"unit"}`, 403, "forbidden", nil)
+		}
+		if role != "office" {
+			request("POST", jobs, encode(maxPlan), 403, "forbidden", nil)
+		}
+	}
+	_, e = cluster.Owner.Exec(t.Context(), "DELETE FROM business_members WHERE user_id=$1", me.Id)
+	must(t, e)
+	request("GET", products, "", 404, "not_found", nil)
+	request("GET", "/v1/me", "", 200, "", &me)
+	if len(me.Businesses) != 0 {
+		t.Fatal("stale membership")
+	}
 	request("POST", "/v1/auth/sign-out", "", 204, "", nil)
 	request("GET", "/v1/me", "", 401, "unauthorized", nil)
 }

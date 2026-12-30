@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"strings"
@@ -19,7 +20,8 @@ func (Secret) String() string { return "[redacted]" }
 type Config struct {
 	Public, Issuer, Provider, Client, Listen, Metrics, ProxyHeader, Business string
 	Database, AccountDB, MigrationDB, ClientSecret                           Secret
-	Allowed, Hosts                                                           []string
+	OwnerEmail                                                               string
+	Hosts                                                                    []string
 	Timeout, Drain                                                           time.Duration
 	Level                                                                    slog.Level
 	Local                                                                    bool
@@ -71,6 +73,11 @@ func Load(migrate bool) (Config, error) {
 		if c.Business == "" {
 			return c, errors.New("missing business name")
 		}
+		c.OwnerEmail = strings.ToLower(strings.TrimSpace(Value("OWNER_EMAIL", "")))
+		a, err := mail.ParseAddress(c.OwnerEmail)
+		if err != nil || len(c.OwnerEmail) > 254 || a.Address != c.OwnerEmail || strings.ContainsAny(c.OwnerEmail, ", <>") {
+			return c, errors.New("invalid owner email")
+		}
 		c.MigrationDB, e = ReadSecret("MIGRATE_DATABASE_URL")
 		return c, e
 	}
@@ -86,11 +93,11 @@ func Load(migrate bool) (Config, error) {
 		return c, errors.New("invalid issuer")
 	}
 	c.Hosts = list(Value("ALLOWED_HOSTS", origin.Host))
-	c.Allowed = list(Value("ALLOWED_EMAILS", ""))
+
 	c.Client = Value("OIDC_CLIENT_ID", "")
 	c.Provider = Value("OIDC_NAME", "Keycloak")
-	if len(c.Allowed) == 0 || len(c.Hosts) == 0 || c.Client == "" {
-		return c, errors.New("missing addresses, hosts or client ID")
+	if len(c.Hosts) == 0 || c.Client == "" {
+		return c, errors.New("missing hosts or client ID")
 	}
 	if c.ClientSecret, e = ReadSecret("OIDC_CLIENT_SECRET"); e != nil {
 		return c, e

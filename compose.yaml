@@ -31,6 +31,7 @@ services:
     environment:
       CASECOUNT_MIGRATE_DATABASE_URL: postgres://casecount_migrate@db/casecount?sslmode=disable
       CASECOUNT_BUSINESS_NAME: Demo
+      CASECOUNT_OWNER_EMAIL: crew@example.org
     depends_on:
       db: {condition: service_healthy}
   oidc-stub:
@@ -51,7 +52,6 @@ services:
     environment:
       <<: *login
       CASECOUNT_ALLOWED_HOSTS: 127.0.0.1:3000,127.0.0.1:8080
-      CASECOUNT_ALLOWED_EMAILS: crew@example.org
       CASECOUNT_DATABASE_URL: postgres://casecount_app@db/casecount?sslmode=disable
       CASECOUNT_ACCOUNTS_DATABASE_URL: postgres://casecount_accounts@db/casecount?sslmode=disable
     depends_on:
