@@ -93,37 +93,35 @@ func TestWarehouse(t *testing.T) {
 		}
 		return tx.WriteLines(ctx, q.WriteLinesParams{BusinessID: b, JobID: job, Lines: []byte(`[{"product_id":"` + u.String() + `","quantity":1,"packed":true,"picks":["` + units[2].ID.String() + `"]}]`)})
 	}))
-	{
-		c.RollbackTo(t, 20261230010146)
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
-		_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
+	c.RollbackTo(t, 20261230010146)
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	_, e = c.Owner.Exec(ctx, `WITH m AS (INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout') RETURNING id)
  INSERT INTO movement_units(business_id,movement_id,unit_id,job_id,destination,outcome,revision)
  SELECT $1,m.id,p.unit_id,$3,'out','none',1 FROM m,packing_picks p`, b, user, job)
-		must(e)
-		snapshot := func() string {
-			var result string
-			must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
-			return result
-		}
-		for _, actor := range []*uuid.UUID{nil, &b} {
-			e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
-				if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
-					return e
-				}
-				_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
+	must(e)
+	movementSnapshot := func() string {
+		var result string
+		must(c.Owner.QueryRow(ctx, `SELECT jsonb_build_array(to_jsonb(m),to_jsonb(u),pg_get_viewdef('last_moves'),(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='movement_units'::regclass))::text FROM movements m JOIN movement_units u ON m.id=u.movement_id`).Scan(&result))
+		return result
+	}
+	for _, actor := range []*uuid.UUID{nil, &b} {
+		e := pgx.BeginFunc(ctx, c.App, func(tx pgx.Tx) error {
+			if _, e := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user.String()); e != nil {
 				return e
-			})
-			var pg *pgconn.PgError
-			if !errors.As(e, &pg) || pg.Code != "42501" {
-				t.Fatalf("expected movement author policy refusal, got %v", e)
 			}
+			_, e := tx.Exec(ctx, "INSERT INTO movements(business_id,client_id,request,created_by,action) VALUES($1,uuidv7(),'{}',$2,'checkout')", b, actor)
+			return e
+		})
+		var pg *pgconn.PgError
+		if !errors.As(e, &pg) || pg.Code != "42501" {
+			t.Fatalf("expected movement author policy refusal, got %v", e)
 		}
-		before := snapshot()
-		c.RollbackTo(t, 20261229163000)
-		must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
-		if snapshot() != before {
-			t.Fatal("movement rollback changed data or constraints")
-		}
+	}
+	movementBefore := movementSnapshot()
+	c.RollbackTo(t, 20261229163000)
+	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", false))
+	if movementSnapshot() != movementBefore {
+		t.Fatal("movement rollback changed data or constraints")
 	}
 	if e = run(func(tx *q.Queries) error {
 		_, err := tx.NewCustomer(ctx, q.NewCustomerParams{BusinessID: b, Name: "Demo"})
@@ -174,7 +172,7 @@ func TestWarehouse(t *testing.T) {
 		}
 	}
 	daily()
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	c.RollbackTo(t, 20261230032600)
 	// Keep a writer open while PostgreSQL waits for the concurrent index build.
 	writer, e := c.Owner.Begin(ctx)
 	must(e)
@@ -200,8 +198,7 @@ func TestWarehouse(t *testing.T) {
 	}))
 	must(writer.Commit(ctx))
 	must(<-finished)
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
-	must(db.Migrate(ctx, c.Owner, "Demo", "crew@example.org", true))
+	c.RollbackTo(t, 20261230010148)
 	var isolated bool
 	must(c.Owner.QueryRow(ctx, `SELECT to_regclass('public.quote_handovers') IS NULL AND NOT has_schema_privilege('casecount_app','quotes_saved','USAGE') AND NOT has_schema_privilege('casecount_accounts','quotes_saved','USAGE')`).Scan(&isolated))
 	if !isolated {
