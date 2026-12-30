@@ -48,23 +48,6 @@ var acknowledgmentDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 var conflictCursor = regexp.MustCompile(`^[a-f0-9-]{36}/(duplicate|shortage|retired|defective)/[0-9]{1,10}/[0-9]{4}-[0-9]{2}-[0-9]{2}/([a-f0-9-]{36})?$`)
 
-func changed(a, b gen.Plan) bool {
-	if a.State != b.State || a.FirstDay != b.FirstDay || a.LastDay != b.LastDay || len(a.Lines) != len(b.Lines) {
-		return true
-	}
-	for _, line := range a.Lines {
-		i := slices.IndexFunc(b.Lines, func(other gen.PackingLine) bool { return line.ProductId == other.ProductId })
-		if i < 0 || b.Lines[i].Quantity != line.Quantity || len(line.Picks) != len(b.Lines[i].Picks) {
-			return true
-		}
-		for _, u := range line.Picks {
-			if !slices.Contains(b.Lines[i].Picks, u) {
-				return true
-			}
-		}
-	}
-	return false
-}
 func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uuid.UUID, preview bool, cursor string) {
 	if cursor != "" && !conflictCursor.MatchString(cursor) {
 		fail(w, errCursor)
@@ -160,7 +143,7 @@ func (s server) job(w http.ResponseWriter, r *http.Request, b uuid.UUID, key *uu
 		if reading {
 			return gen.Job{Id: id, Review: review}, nil
 		}
-		if p.State == "confirmed" && changed(old, p) && inventory.Conflicts(figures) {
+		if p.State == "confirmed" && inventory.ComparePlans(old, p).NeedsReview() && inventory.Conflicts(figures) {
 			digest, err := inventory.Digest(ctx, tx, b, id, review, cursor)
 			if err != nil {
 				return nil, err
