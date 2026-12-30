@@ -423,3 +423,105 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     },
   )
 }
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test('return a case on a phone ' + locale, async ({ page }) => {
+    const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
+    const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
+    const label = (key: string) => page.getByLabel(labels[key], { exact: true })
+    const pictures = async (name: string) => {
+      if (!process.env.CASECOUNT_PICTURES || locale !== 'en-US') return
+      for (const width of [390, 1280, 1920, 2560]) {
+        await page.setViewportSize({ width, height: 900 })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.screenshot({
+          path: process.env.CASECOUNT_PICTURES + '/' + name + '-' + width + '.png',
+          fullPage: true,
+        })
+      }
+      await page.setViewportSize({ width: 390, height: 900 })
+    }
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto(process.env.CASECOUNT_TEST_URL + '/' + locale + '/sign-in')
+    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByText(labels.locations, { exact: true }).click()
+    await label('locationName').fill('Studio ' + locale)
+    await button('addLocation').click()
+    await expect(page.getByText('Studio ' + locale, { exact: true })).toBeVisible()
+    await pictures('locations')
+    const product = 'Stage kit ' + locale
+    await button('add').click()
+    await label('name').fill(product)
+    await button('save').click()
+    await label('quantity').fill('2')
+    await button('units').click()
+    const details = page.locator('article details')
+    await details.first().locator('summary').click()
+    await button('makeCase').click()
+    await expect(details.first().getByText(labels.case, { exact: true })).toBeVisible()
+    await details.first().locator('summary').click()
+    await details.last().locator('summary').click()
+    await details.last().getByRole('combobox').first().selectOption('pack')
+    const destination = details.last().getByRole('combobox').last()
+    await destination.selectOption(
+      (await destination
+        .locator('option')
+        .filter({ hasText: product })
+        .first()
+        .getAttribute('value')) as string,
+    )
+    await button('move_pack').click()
+    await expect(details.last().locator('li')).toHaveCount(1)
+    await pictures('contents')
+    await page.getByRole('link', { name: labels.jobs, exact: true }).click()
+    await label('name').fill('Festival ' + locale)
+    await button('newJob').click()
+    await page.getByText(labels.addLine, { exact: true }).click()
+    await page.getByRole('button', { name: product, exact: true }).click()
+    await button('confirm').click()
+    await page.getByText(labels.handover, { exact: true }).click()
+    const panel = page.locator('details').filter({ hasText: labels.handover })
+    const choices = panel.locator('.choices input')
+    await panel.locator('.choices label').filter({ hasText: product }).first().click()
+    await expect(panel.getByText(labels.extra, { exact: true })).toBeVisible()
+    await label('reviewMove').check()
+    await expect(button('move_checkout')).toBeEnabled()
+    await pictures('checkout')
+    let sent = ''
+    await page.route(
+      '**/movements',
+      async (route) => {
+        sent = route.request().postDataJSON().client_id
+        await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await button('move_checkout').click()
+    await expect(panel.getByRole('alert')).toBeVisible()
+    const retry = page.waitForRequest('**/movements')
+    await button('move_checkout').click()
+    expect((await retry).postDataJSON().client_id).toBe(sent)
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '2'))).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await panel.getByRole('combobox').last().selectOption('missing')
+    await expect(button('move_return')).toBeEnabled()
+    await pictures('return')
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '1'))).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await page.route(
+      '**/movements',
+      (route) => route.fulfill({ status: 409, json: { code: 'stale_move', status: 409, detail: 'Refresh' } }),
+      { times: 1 },
+    )
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stale_move)).toBeVisible()
+    await panel.getByRole('combobox').first().selectOption('return')
+    await choices.first().check()
+    await button('move_return').click()
+    await expect(panel.getByText(labels.stillOut.replace('{n}', '0'))).toBeVisible()
+  })
+}

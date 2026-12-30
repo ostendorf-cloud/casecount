@@ -144,7 +144,12 @@ export function useWarehouse() {
       message.value = 'saved'
       await query.refetch()
     } catch (e) {
-      message.value = e instanceof Error && e.message === 'insufficient_stock' ? 'negative' : 'failed'
+      message.value =
+        e instanceof Error && e.message === 'insufficient_stock'
+          ? 'negative'
+          : e instanceof Error && e.message === 'invalid_move'
+            ? 'invalid_move'
+            : 'failed'
     } finally {
       busy.value = false
     }
@@ -220,6 +225,7 @@ export function useWarehouse() {
   }
   return {
     ...query,
+    businessId: computed(() => path.business_id),
     firstDay,
     lastDay,
     figure,

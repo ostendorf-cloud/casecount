@@ -88,3 +88,30 @@ function samePlan(left: Models['Plan'], right: Models['Plan']) {
     )
   return key(left) === key(right)
 }
+
+export function moveExtras(
+  lines: Models['PackingLine'][],
+  outstanding: Models['Position'][],
+  selected: Models['Position'][],
+) {
+  const capacity = new Map(lines.map((l) => [l.product_id, l.quantity]))
+  function consume(u: Models['Position']) {
+    const remaining = (capacity.get(u.product_id) ?? 0) - 1
+    capacity.set(u.product_id, remaining)
+    return remaining < 0
+  }
+  outstanding.forEach(consume)
+  return [...selected]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .filter(consume)
+    .map((u) => u.id)
+}
+
+export function movementIntent(
+  input: Omit<Models['Move'], 'client_id'>,
+  prior?: Models['Move'],
+): Models['Move'] {
+  if (prior && JSON.stringify({ ...input, client_id: prior.client_id }) === JSON.stringify(prior))
+    return prior
+  return { ...input, client_id: crypto.randomUUID() }
+}

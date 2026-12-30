@@ -1601,6 +1601,83 @@ components:
       description: For writes, send the value of the csrf cookie in this header and
         supply the public Origin.
   schemas:
+    Confirmation:
+      type: object
+      description: Confirmation fields for business membership.
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm: {type: boolean, enum: [true], example: true}
+    Join:
+      type: object
+      description: Join fields for business membership.
+      additionalProperties: false
+      required: [proof]
+      properties:
+        proof: {type: string, writeOnly: true, maxLength: 128}
+    Link:
+      type: object
+      description: Link fields for business membership.
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {type: string, format: uri, example: "https://example.org/join"}
+    InvitationPage:
+      type: object
+      description: InvitationPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Invitation"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    Invitation:
+      type: object
+      description: Invitation fields for business membership.
+      additionalProperties: false
+      required: [id, role, expires_at]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        role: {$ref: "#/components/schemas/Role"}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        expires_at: {type: string, format: date-time, example: "2027-01-01T10:00:00Z"}
+    Invite:
+      type: object
+      description: Invite fields for business membership.
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
+    MemberPage:
+      type: object
+      description: MemberPage fields for business membership.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Member"}}
+        next_cursor: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+    RoleChange:
+      type: object
+      description: RoleChange fields for business membership.
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: "#/components/schemas/Role"}
+    Member:
+      type: object
+      description: Member fields for business membership.
+      additionalProperties: false
+      required: [id, name, email, role]
+      properties:
+        id: {type: string, format: uuid, example: 019b72cd-bdce-7541-8069-78490982a211}
+        name: {type: string, example: Crew}
+        email: {type: string, format: email, maxLength: 254, example: crew@example.org}
+        role: {$ref: "#/components/schemas/Role"}
+    Role:
+      type: string
+      enum: [owner, office, warehouse, read_only]
+      example: owner
+      description: Permissions within one business.
     LocationInput:
       type: "object"
       required: ["name"]
@@ -1704,3 +1781,756 @@ components:
       properties:
         items: {"type": "array", "items": {"$ref": "#/components/schemas/Event"}}
         next_cursor: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
+    Business:
+      type: object
+      additionalProperties: false
+      properties:
+        role:
+          $ref: "#/components/schemas/Role"
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+      required:
+        - id
+        - name
+        - role
+      description: Business fields for warehouse inventory.
+    Me:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 256
+          example: Mixer
+        email:
+          type: string
+          maxLength: 320
+          example: crew@example.org
+        businesses:
+          type: array
+          items:
+            $ref: "#/components/schemas/Business"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
+      required:
+        - id
+        - name
+        - email
+        - businesses
+      description: Me fields for warehouse inventory.
+    NewProduct:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+      required:
+        - name
+        - tracking
+      description: New Product fields for warehouse inventory.
+    ProductEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+      description: Product Edit fields for warehouse inventory.
+    Product:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          example: Mixer
+        manufacturer:
+          type: string
+          maxLength: 120
+          example: Demo
+        category:
+          type: string
+          maxLength: 120
+          example: Audio
+        description:
+          type: string
+          maxLength: 2000
+          example: Digital mixer
+        tracking:
+          type: string
+          enum:
+            - unit
+            - count
+          example: unit
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-12-29T12:00:00Z"
+        owned:
+          type: integer
+          format: int64
+          example: 1
+        usable:
+          type: integer
+          format: int64
+          example: 1
+      required:
+        - id
+        - name
+        - manufacturer
+        - category
+        - description
+        - tracking
+        - archived_at
+        - owned
+        - usable
+      description: Product fields for warehouse inventory.
+    UnitBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          example: 1
+      required:
+        - quantity
+      description: Unit Batch fields for warehouse inventory.
+    UnitEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
+        serial_number:
+          type: string
+          maxLength: 120
+          example: A123
+        state:
+          type: string
+          enum:
+            - ready
+            - defective
+            - retired
+          example: ready
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      description: Unit Edit fields for warehouse inventory.
+    Unit:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        number:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+          example: 1
+        serial_number:
+          type: string
+          maxLength: 120
+          example: A123
+        state:
+          type: string
+          enum:
+            - ready
+            - defective
+            - retired
+          example: ready
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      required:
+        - id
+        - number
+        - serial_number
+        - state
+        - note
+      description: Unit fields for warehouse inventory.
+    NewChange:
+      type: object
+      additionalProperties: false
+      properties:
+        impact_from:
+          type: string
+          description: First day to report affected jobs. Send the local calendar day. Defaults to today in UTC.
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          example: '2026-01-15'
+        delta:
+          type: integer
+          format: int32
+          minimum: -1000000
+          maximum: 1000000
+          example: 1
+        reason:
+          type: string
+          enum:
+            - purchase
+            - loss
+            - correction
+          example: purchase
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+      required:
+        - delta
+        - reason
+      description: New Change fields for warehouse inventory.
+    Change:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        delta:
+          type: integer
+          format: int32
+          minimum: -1000000
+          maximum: 1000000
+          example: 1
+        reason:
+          type: string
+          enum:
+            - purchase
+            - loss
+            - correction
+          example: purchase
+        note:
+          type: string
+          maxLength: 1000
+          example: Warehouse
+        created_by:
+          nullable: true
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-29T12:00:00Z"
+      required:
+        - id
+        - delta
+        - reason
+        - note
+        - created_by
+        - created_at
+      description: Change fields for warehouse inventory.
+    JobSummary:
+      type: object
+      description: Job Summary for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - state
+      - first_day
+      - last_day
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        state:
+          type: string
+          enum:
+          - draft
+          - confirmed
+          - canceled
+          example: draft
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+    JobPage:
+      type: object
+      description: Job Page for equipment planning.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+        next_cursor:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+    PackingLine:
+      type: object
+      description: Packing Line for equipment planning.
+      additionalProperties: false
+      required:
+      - product_id
+      - quantity
+      - packed
+      - picks
+      properties:
+        product_id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        quantity:
+          type: integer
+          format: int32
+          example: 1
+          minimum: 1
+        packed:
+          x-go-type: "*bool"
+          type: boolean
+          example: false
+        picks:
+          type: array
+          items:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          maxItems: 100
+          uniqueItems: true
+    Plan:
+      type: object
+      description: Plan for equipment planning.
+      additionalProperties: false
+      required:
+      - name
+      - first_day
+      - last_day
+      - state
+      - lines
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        place:
+          type: string
+          maxLength: 120
+          example: Concert
+        note:
+          type: string
+          maxLength: 2000
+          example: Concert
+        state:
+          type: string
+          enum:
+          - draft
+          - confirmed
+          - canceled
+          example: draft
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PackingLine'
+          maxItems: 100
+        version:
+          type: string
+          example: '2027-01-01T00:00:00Z'
+    Issue:
+      type: object
+      description: >
+        Jobs appear once per kind and unit at their first affected interval.
+        Their dates identify all later intervals they overlap. A page may
+        continue the last interval with additional jobs.
+      additionalProperties: false
+      required:
+      - kind
+      - first_day
+      - last_day
+      - missing
+      - number
+      - jobs
+      properties:
+        kind:
+          type: string
+          enum:
+          - shortage
+          - service
+          - missing
+          - out
+          - overdue
+          - duplicate
+          - defective
+          - retired
+          example: shortage
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        missing:
+          type: integer
+          format: int64
+          example: 1
+        number:
+          type: integer
+          format: int32
+          example: 1
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobSummary'
+    SelectedUnit:
+      type: object
+      description: Selected Unit for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - number
+      - state
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        number:
+          type: integer
+          format: int32
+          example: 1
+        state:
+          type: string
+          example: ready
+    Availability:
+      type: object
+      description: Availability for equipment planning.
+      additionalProperties: false
+      required:
+      - product_id
+      - name
+      - tracking
+      - free
+      - requested
+      - issues
+      - selected
+      properties:
+        next_cursor:
+          type: string
+          description: Continue after 100 conflict entries using preview or availability with the same input.
+          example: '019b72cd-bdce-7541-8069-78490982a211/shortage/0/2027-01-01/019b72cd-bdce-7541-8069-78490982a211'
+        product_id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        name:
+          type: string
+          maxLength: 120
+          example: Concert
+        tracking:
+          type: string
+          example: unit
+        free:
+          type: integer
+          format: int64
+          example: 3
+        requested:
+          type: integer
+          format: int32
+          example: 1
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+        selected:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelectedUnit'
+    Review:
+      type: object
+      description: Review for equipment planning.
+      additionalProperties: false
+      required:
+      - plan
+      - availability
+      properties:
+        digest:
+          type: string
+          description: Identifies the complete plan and availability in a conflict response.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        plan:
+          $ref: '#/components/schemas/Plan'
+        availability:
+          type: array
+          items:
+            $ref: '#/components/schemas/Availability'
+    Job:
+      type: object
+      description: Job for equipment planning.
+      additionalProperties: false
+      required:
+      - id
+      - review
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 019b72cd-bdce-7541-8069-78490982a211
+        review:
+          $ref: '#/components/schemas/Review'
+    Submission:
+      type: object
+      description: Submission for equipment planning.
+      additionalProperties: false
+      required:
+      - plan
+      properties:
+        acknowledge_digest:
+          type: string
+          description: Digest returned with the reservation conflict warning. Send it
+            with the same plan after reviewing all conflict pages.
+          pattern: '^[a-f0-9]{64}$'
+          example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        plan:
+          $ref: '#/components/schemas/Plan'
+    Period:
+      type: object
+      description: Period for equipment planning.
+      additionalProperties: false
+      required:
+      - first_day
+      - last_day
+      - products
+      properties:
+        first_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        last_day:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+          example: '2027-01-01'
+        products:
+          type: array
+          items:
+            type: string
+            format: uuid
+            example: 019b72cd-bdce-7541-8069-78490982a211
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+    Figures:
+      type: object
+      description: Figures for equipment planning.
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Availability'
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        review:
+          $ref: "#/components/schemas/Review"
+        provider:
+          type: string
+          description: Sign-in provider display name on an unauthenticated session request.
+          example: Keycloak
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - invalid_quantity
+            - invalid_cursor
+            - archived
+            - wrong_tracking
+            - insufficient_stock
+            - unauthorized
+            - forbidden
+            - not_found
+            - method_not_allowed
+            - internal_error
+            - conflict
+            - reservation_conflict
+            - last_owner
+            - stale_job
+            - stale_move
+            - reused_id
+            - outstanding
+            - invalid_move
+            - invalid_pick
+          example: invalid_request
+        detail:
+          type: string
+          maxLength: 300
+          example: Invalid request
+        status:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+          example: 400
+      required:
+        - code
+        - detail
+        - status
+      description: Problem fields for warehouse inventory.
+    ProductPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              name: Mixer
+              manufacturer: Demo
+              category: Audio
+              description: Digital mixer
+              tracking: unit
+              archived_at: null
+              owned: 1
+              usable: 1
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Product Page fields for warehouse inventory.
+    UnitPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Unit"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              number: 1
+              serial_number: A123
+              state: ready
+              note: Warehouse
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Unit Page fields for warehouse inventory.
+    ChangePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Change"
+          example:
+            - id: 019b72cd-bdce-7541-8069-78490982a211
+              delta: 1
+              reason: purchase
+              note: Warehouse
+              created_by: 019b72cd-bdce-7541-8069-78490982a211
+              created_at: "2026-12-29T12:00:00Z"
+        next_cursor:
+          type: string
+          maxLength: 36
+          example: 019b72cd-bdce-7541-8069-78490982a211
+      required:
+        - items
+      description: Change Page fields for warehouse inventory.

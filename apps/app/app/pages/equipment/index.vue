@@ -5,6 +5,7 @@ usePageHeading()
 const path = useLocalePath()
 const route = useRoute()
 const {
+  businessId,
   firstDay,
   lastDay,
   figure,
@@ -47,6 +48,7 @@ function search() {
       </div>
       <UiButton v-if="data?.canEdit && !error" @click="adding = true">{{ t('add') }}</UiButton>
     </header>
+    <UnitMoves v-if="businessId" :business="businessId" @changed="refetch()" />
     <ProductForm
       v-if="adding && data?.canEdit && !error"
       :busy="busy"

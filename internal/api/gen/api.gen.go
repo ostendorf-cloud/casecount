@@ -672,12 +672,12 @@ type JobSummary struct {
 // JobSummaryState Example: draft
 type JobSummaryState string
 
-<<<<<<< HEAD
 // Link Link fields for business membership.
 type Link struct {
 	// Url Example: https://example.org/join
 	Url string `json:"url"`
-=======
+}
+
 // Location defines model for Location.
 type Location struct {
 	// Id Example: 019b72cd-bdce-7541-8069-78490982a211
@@ -699,7 +699,6 @@ type LocationPage struct {
 
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
 	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 }
 
 // Me Me fields for warehouse inventory.
@@ -717,7 +716,6 @@ type Me struct {
 	Name string `json:"name"`
 }
 
-<<<<<<< HEAD
 // Member Member fields for business membership.
 type Member struct {
 	// Email Example: crew@example.org
@@ -742,7 +740,7 @@ type MemberPage struct {
 	// NextCursor Example: 019b72cd-bdce-7541-8069-78490982a211
 	NextCursor *openapi_types.UUID `json:"next_cursor,omitempty"`
 }
-=======
+
 // Move defines model for Move.
 type Move struct {
 	// Action Example: place
@@ -774,7 +772,6 @@ type Move struct {
 
 // MoveAction Example: place
 type MoveAction string
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 // NewChange New Change fields for warehouse inventory.
 type NewChange struct {
@@ -1127,15 +1124,6 @@ type AvailabilityParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
-<<<<<<< HEAD
-// ListInvitationsParams defines parameters for ListInvitations.
-type ListInvitationsParams struct {
-	// Limit Maximum number of results per page. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Cursor Last ID of the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-=======
 // ListContainersParams defines parameters for ListContainers.
 type ListContainersParams struct {
 	// Cursor Continue after this identifier.
@@ -1143,7 +1131,15 @@ type ListContainersParams struct {
 
 	// Limit Maximum page size.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
+}
+
+// ListInvitationsParams defines parameters for ListInvitations.
+type ListInvitationsParams struct {
+	// Limit Maximum number of results per page. Defaults to 50.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListJobsParams defines parameters for ListJobs.
@@ -1170,15 +1166,6 @@ type PreviewJobParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
-<<<<<<< HEAD
-// ListMembersParams defines parameters for ListMembers.
-type ListMembersParams struct {
-	// Limit Maximum number of results per page. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Cursor Last ID of the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-=======
 // ListLocationsParams defines parameters for ListLocations.
 type ListLocationsParams struct {
 	// Cursor Continue after this identifier.
@@ -1186,6 +1173,15 @@ type ListLocationsParams struct {
 
 	// Limit Maximum page size.
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListMembersParams defines parameters for ListMembers.
+type ListMembersParams struct {
+	// Limit Maximum number of results per page. Defaults to 50.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Last ID of the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // PositionsParams defines parameters for Positions.
@@ -1198,7 +1194,6 @@ type PositionsParams struct {
 
 	// Root Include only this unit and its descendants.
 	Root *openapi_types.UUID `form:"root,omitempty" json:"root,omitempty"`
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 }
 
 // ListProductsParams defines parameters for ListProducts.
@@ -1252,13 +1247,11 @@ type HistoryParams struct {
 // AvailabilityJSONRequestBody defines body for Availability for application/json ContentType.
 type AvailabilityJSONRequestBody = Period
 
-<<<<<<< HEAD
-// InviteMemberJSONRequestBody defines body for InviteMember for application/json ContentType.
-type InviteMemberJSONRequestBody = Invite
-=======
 // DesignateContainerJSONRequestBody defines body for DesignateContainer for application/json ContentType.
 type DesignateContainerJSONRequestBody = Container
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
+
+// InviteMemberJSONRequestBody defines body for InviteMember for application/json ContentType.
+type InviteMemberJSONRequestBody = Invite
 
 // CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
 type CreateJobJSONRequestBody = Plan
@@ -1269,16 +1262,14 @@ type EditJobJSONRequestBody = Submission
 // PreviewJobJSONRequestBody defines body for PreviewJob for application/json ContentType.
 type PreviewJobJSONRequestBody = Plan
 
-<<<<<<< HEAD
-// ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
-type ChangeRoleJSONRequestBody = RoleChange
-=======
 // CreateLocationJSONRequestBody defines body for CreateLocation for application/json ContentType.
 type CreateLocationJSONRequestBody = LocationInput
 
+// ChangeRoleJSONRequestBody defines body for ChangeRole for application/json ContentType.
+type ChangeRoleJSONRequestBody = RoleChange
+
 // MoveUnitsJSONRequestBody defines body for MoveUnits for application/json ContentType.
 type MoveUnitsJSONRequestBody = Move
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = NewProduct
@@ -1300,7 +1291,12 @@ type ServerInterface interface {
 	// Availability Check free equipment across inclusive days
 	// (POST /v1/businesses/{business_id}/availability)
 	Availability(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params AvailabilityParams)
-<<<<<<< HEAD
+	// ListContainers List cases and racks
+	// (GET /v1/businesses/{business_id}/containers)
+	ListContainers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListContainersParams)
+	// DesignateContainer Designate a numbered case or rack
+	// (POST /v1/businesses/{business_id}/containers)
+	DesignateContainer(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
 	// ListInvitations List open invitations without proofs
 	// (GET /v1/businesses/{business_id}/invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListInvitationsParams)
@@ -1310,14 +1306,6 @@ type ServerInterface interface {
 	// RevokeInvitation Revoke an invitation
 	// (DELETE /v1/businesses/{business_id}/invitations/{invitation_id})
 	RevokeInvitation(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, invitationId openapi_types.UUID)
-=======
-	// ListContainers List cases and racks
-	// (GET /v1/businesses/{business_id}/containers)
-	ListContainers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListContainersParams)
-	// DesignateContainer Designate a numbered case or rack
-	// (POST /v1/businesses/{business_id}/containers)
-	DesignateContainer(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	// ListJobs List jobs
 	// (GET /v1/businesses/{business_id}/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListJobsParams)
@@ -1336,10 +1324,15 @@ type ServerInterface interface {
 	// PreviewJob Preview a packing list without saving
 	// (POST /v1/businesses/{business_id}/jobs/{job_id}/preview)
 	PreviewJob(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, jobId openapi_types.UUID, params PreviewJobParams)
-<<<<<<< HEAD
 	// LeaveBusiness Leave the business
 	// (POST /v1/businesses/{business_id}/leave)
 	LeaveBusiness(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
+	// ListLocations List warehouse locations
+	// (GET /v1/businesses/{business_id}/locations)
+	ListLocations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListLocationsParams)
+	// CreateLocation Name a warehouse location
+	// (POST /v1/businesses/{business_id}/locations)
+	CreateLocation(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
 	// ListMembers List members as an owner
 	// (GET /v1/businesses/{business_id}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListMembersParams)
@@ -1349,20 +1342,12 @@ type ServerInterface interface {
 	// ChangeRole Set the role of a member
 	// (PATCH /v1/businesses/{business_id}/members/{user_id})
 	ChangeRole(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, userId openapi_types.UUID)
-=======
-	// ListLocations List warehouse locations
-	// (GET /v1/businesses/{business_id}/locations)
-	ListLocations(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListLocationsParams)
-	// CreateLocation Name a warehouse location
-	// (POST /v1/businesses/{business_id}/locations)
-	CreateLocation(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
 	// MoveUnits Record an atomic movement
 	// (POST /v1/businesses/{business_id}/movements)
 	MoveUnits(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID)
 	// Positions Browse unit whereabouts and contents
 	// (GET /v1/businesses/{business_id}/positions)
 	Positions(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params PositionsParams)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	// ListProducts Search equipment
 	// (GET /v1/businesses/{business_id}/products)
 	ListProducts(w http.ResponseWriter, r *http.Request, businessId openapi_types.UUID, params ListProductsParams)
@@ -1455,13 +1440,8 @@ func (siw *ServerInterfaceWrapper) Availability(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-<<<<<<< HEAD
-// ListInvitations operation middleware
-func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
-=======
 // ListContainers operation middleware
 func (siw *ServerInterfaceWrapper) ListContainers(w http.ResponseWriter, r *http.Request) {
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	var err error
 	_ = err
@@ -1476,24 +1456,7 @@ func (siw *ServerInterfaceWrapper) ListContainers(w http.ResponseWriter, r *http
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-<<<<<<< HEAD
-	var params ListInvitationsParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-=======
 	var params ListContainersParams
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	// ------------- Optional query parameter "cursor" -------------
 
@@ -1508,10 +1471,6 @@ func (siw *ServerInterfaceWrapper) ListContainers(w http.ResponseWriter, r *http
 		return
 	}
 
-<<<<<<< HEAD
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListInvitations(w, r, businessId, params)
-=======
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
@@ -1527,7 +1486,6 @@ func (siw *ServerInterfaceWrapper) ListContainers(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListContainers(w, r, businessId, params)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1537,13 +1495,8 @@ func (siw *ServerInterfaceWrapper) ListContainers(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-<<<<<<< HEAD
-// InviteMember operation middleware
-func (siw *ServerInterfaceWrapper) InviteMember(w http.ResponseWriter, r *http.Request) {
-=======
 // DesignateContainer operation middleware
 func (siw *ServerInterfaceWrapper) DesignateContainer(w http.ResponseWriter, r *http.Request) {
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	var err error
 	_ = err
@@ -1558,7 +1511,87 @@ func (siw *ServerInterfaceWrapper) DesignateContainer(w http.ResponseWriter, r *
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-<<<<<<< HEAD
+		siw.Handler.DesignateContainer(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInvitations operation middleware
+func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInvitationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInvitations(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// InviteMember operation middleware
+func (siw *ServerInterfaceWrapper) InviteMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.InviteMember(w, r, businessId)
 	}))
 
@@ -1595,9 +1628,6 @@ func (siw *ServerInterfaceWrapper) RevokeInvitation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeInvitation(w, r, businessId, invitationId)
-=======
-		siw.Handler.DesignateContainer(w, r, businessId)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1873,7 +1903,6 @@ func (siw *ServerInterfaceWrapper) PreviewJob(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-<<<<<<< HEAD
 // LeaveBusiness operation middleware
 func (siw *ServerInterfaceWrapper) LeaveBusiness(w http.ResponseWriter, r *http.Request) {
 
@@ -1900,12 +1929,8 @@ func (siw *ServerInterfaceWrapper) LeaveBusiness(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// ListMembers operation middleware
-func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Request) {
-=======
 // ListLocations operation middleware
 func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.Request) {
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	var err error
 	_ = err
@@ -1920,24 +1945,7 @@ func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-<<<<<<< HEAD
-	var params ListMembersParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-=======
 	var params ListLocationsParams
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	// ------------- Optional query parameter "cursor" -------------
 
@@ -1952,10 +1960,6 @@ func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.
 		return
 	}
 
-<<<<<<< HEAD
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMembers(w, r, businessId, params)
-=======
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
@@ -1971,7 +1975,6 @@ func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListLocations(w, r, businessId, params)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1981,13 +1984,8 @@ func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-<<<<<<< HEAD
-// RemoveMember operation middleware
-func (siw *ServerInterfaceWrapper) RemoveMember(w http.ResponseWriter, r *http.Request) {
-=======
 // CreateLocation operation middleware
 func (siw *ServerInterfaceWrapper) CreateLocation(w http.ResponseWriter, r *http.Request) {
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	var err error
 	_ = err
@@ -2001,7 +1999,87 @@ func (siw *ServerInterfaceWrapper) CreateLocation(w http.ResponseWriter, r *http
 		return
 	}
 
-<<<<<<< HEAD
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLocation(w, r, businessId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMembers operation middleware
+func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMembersParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMembers(w, r, businessId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
 	// ------------- Path parameter "user_id" -------------
 	var userId openapi_types.UUID
 
@@ -2013,10 +2091,6 @@ func (siw *ServerInterfaceWrapper) CreateLocation(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemoveMember(w, r, businessId, userId)
-=======
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateLocation(w, r, businessId)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2026,13 +2100,8 @@ func (siw *ServerInterfaceWrapper) CreateLocation(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-<<<<<<< HEAD
 // ChangeRole operation middleware
 func (siw *ServerInterfaceWrapper) ChangeRole(w http.ResponseWriter, r *http.Request) {
-=======
-// MoveUnits operation middleware
-func (siw *ServerInterfaceWrapper) MoveUnits(w http.ResponseWriter, r *http.Request) {
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 
 	var err error
 	_ = err
@@ -2046,7 +2115,6 @@ func (siw *ServerInterfaceWrapper) MoveUnits(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-<<<<<<< HEAD
 	// ------------- Path parameter "user_id" -------------
 	var userId openapi_types.UUID
 
@@ -2058,7 +2126,30 @@ func (siw *ServerInterfaceWrapper) MoveUnits(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangeRole(w, r, businessId, userId)
-=======
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MoveUnits operation middleware
+func (siw *ServerInterfaceWrapper) MoveUnits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "business_id" -------------
+	var businessId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "business_id", r.PathValue("business_id"), &businessId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "business_id", Err: err})
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MoveUnits(w, r, businessId)
 	}))
@@ -2129,7 +2220,6 @@ func (siw *ServerInterfaceWrapper) Positions(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Positions(w, r, businessId, params)
->>>>>>> ca35556 (feat: track nested units through job handover and availability)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
