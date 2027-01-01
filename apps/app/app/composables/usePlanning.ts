@@ -43,6 +43,7 @@ export function submission(
 }
 export function usePlanning() {
   const { $api } = useNuxtApp()
+  const currentUser = useCurrentUser()
   const route = useRoute()
   const job_id = String(route.params.id || '')
   const cursor = computed(() => String(route.query.cursor || '') || undefined)
@@ -51,7 +52,7 @@ export function usePlanning() {
     staleTime: 0,
     gcTime: 0,
     query: async () => {
-      const member = unwrap(await $api.GET('/v1/me')).businesses[0]
+      const member = (await currentUser()).businesses[0]
       if (!member) {
         location.replace(
           '/' + (localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US') + '/account',

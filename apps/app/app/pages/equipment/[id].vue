@@ -111,7 +111,7 @@ async function record() {
           ><UiButton :disabled="busy" type="submit">{{ t('units') }}</UiButton>
         </form>
         <p v-if="!data.units.length">{{ t('none') }}</p>
-        <article v-for="unit in data.units" :key="unit.id">
+        <article v-for="unit in data.units" :key="unit.id" data-layout-card>
           <header>
             <strong>{{ t('number') }} {{ unit.number }}</strong
             ><span>{{ unit.serial_number }}</span
@@ -125,6 +125,7 @@ async function record() {
             v-if="businessId"
             :key="businessId"
             :business="businessId"
+            data-layout-column
             :unit="unit.id"
             :can-edit="data.canEdit"
             @changed="refetch()"

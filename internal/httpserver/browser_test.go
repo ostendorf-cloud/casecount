@@ -26,9 +26,10 @@ import (
 
 func TestBrowser(t *testing.T) {
 	// Separate fixtures keep the OIDC round trips within the per-client rate limit.
-	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement|@quote") })
+	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement|@quote|@preferences") })
 	t.Run("movements", func(t *testing.T) { browser(t, "--grep", "@movement") })
 
+	t.Run("preferences", func(t *testing.T) { browser(t, "--grep", "@preferences") })
 	t.Run("quote", func(t *testing.T) { browser(t, "--grep", "@quote") })
 	for _, locale := range []string{"en-US", "de-DE"} {
 		t.Run("deletion/"+locale, func(t *testing.T) { browser(t, "--grep", "@deletion-"+locale) })

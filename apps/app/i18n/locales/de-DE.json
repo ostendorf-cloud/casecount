@@ -92,9 +92,9 @@
   "office": "Büro",
   "warehouse": "Lager",
   "read_only": "Nur lesen",
-  "account": "Konto und Team",
+  "account": "Dein Konto",
   "members": "Mitglieder",
-  "invitations": "Offene Einladungen",
+  "invitations": "Einladungen",
   "invite": "Einladung erstellen",
   "email": "Bestätigte E-Mail-Adresse",
   "role": "Rolle",
@@ -208,5 +208,10 @@
   "tax_eu_service": "Dienstleistung in der EU",
   "tax_third_country_service": "Dienstleistung im Drittland",
   "tax_exempt": "Steuerfrei",
-  "exemption": "Grund der Steuerbefreiung"
+  "exemption": "Grund der Steuerbefreiung",
+  "settings": "Einstellungen",
+  "business": "Betrieb",
+  "menu": "Benutzermenü",
+  "loadFailed": "Laden fehlgeschlagen.",
+  "storageFailed": "Der Browser konnte die Auswahl nicht speichern."
 }

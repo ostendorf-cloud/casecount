@@ -17,7 +17,7 @@ export default defineNuxtPlugin(async () => {
         !new URL(request.url).pathname.startsWith('/v1/businesses/')
       )
         return
-      if (location.pathname.endsWith('/account')) return
+      if (/\/(account|join)$/.test(location.pathname)) return
       const { data } = await api.GET('/v1/me')
       if (!data?.businesses.length || response.status === 403) {
         const locale = localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US'
