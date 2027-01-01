@@ -627,7 +627,8 @@ test(
           version: '1:ready:case',
           destination: 'warehouse',
           parent_id: n ? id(n - 1) : undefined,
-          parents: Array.from({ length: n }, (_, j) => id(n - 1 - j)),
+          parents: Array.from({ length: Math.min(n, 2) }, (_, j) => id(n - 1 - j)),
+          more_parents: n > 2,
         }
       })
       await route.fulfill({ json: { items, next_cursor: end < size ? id(end - 1) : undefined } })
@@ -745,6 +746,48 @@ test('identify a newer parent case after ten older children', { tag: '@movement'
   const details = page.locator('article details').first()
   await details.locator('summary').click()
   await expect(details.locator('p').filter({ hasText: 'Microphone case · Unit ' + number })).toBeVisible()
+})
+
+test('return a case with everything nested inside it', { tag: '@movement' }, async ({ page }) => {
+  const { base, write, line, day, url } = await warehouseFixture(page)
+  const cases = await line('Nested case', 5)
+  for (const unit_id of cases.picks) await write('/containers', { unit_id, kind: 'case' })
+  for (const [i, container_id] of cases.picks.slice(0, -1).entries()) {
+    const unit = cases.picks[i + 1]!
+    const expected = []
+    for (const id of [unit, container_id]) {
+      const { items } = await (await page.request.get(url + '/positions?root=' + id)).json()
+      expected.push({ id, version: items.find((u: { id: string }) => u.id === id).version })
+    }
+    await write('/movements', {
+      client_id: crypto.randomUUID(),
+      action: 'pack',
+      units: [unit],
+      container_id,
+      expected,
+    })
+  }
+  const { id, review } = await write('/jobs', {
+    name: 'Nested show',
+    first_day: day,
+    last_day: day,
+    state: 'draft',
+    lines: [cases],
+  })
+  await write('/jobs/' + id, { plan: { ...review.plan, state: 'confirmed' } }, 'PATCH')
+  await page.goto(base + '/en-US/jobs/' + id)
+  await page.getByText('Equipment handover', { exact: true }).click()
+  const panel = page.locator('details').filter({ hasText: 'Equipment handover' })
+  await panel.getByRole('button', { name: 'Check out', exact: true }).click()
+  await expect(panel.getByText('Outstanding units · 5', { exact: true })).toBeVisible()
+  await panel.getByRole('combobox').first().selectOption('return')
+  await panel
+    .getByRole('checkbox', { name: /Nested case · Unit/ })
+    .first()
+    .check()
+  await expect(panel.getByText('Selected units including contents · 5', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Check in', exact: true }).click()
+  await expect(panel.getByText('Outstanding units · 0', { exact: true })).toBeVisible()
 })
 
 for (const locale of ['en-US', 'de-DE']) {

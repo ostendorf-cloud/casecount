@@ -1108,7 +1108,13 @@ export interface components {
             state: string;
             /** @example rack */
             kind: string;
+            /** @description The nearest enclosing cases or racks, innermost first. */
             parents: string[];
+            /**
+             * @description Whether further cases or racks enclose the last entry of parents.
+             * @example false
+             */
+            more_parents: boolean;
             /** @example 1:ready:rack */
             version: string;
             /**

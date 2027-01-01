@@ -107,6 +107,20 @@ export function moveExtras(
     .map((u) => u.id)
 }
 
+export function withContents(outstanding: Models['Position'][], chosen: string[]) {
+  const children = new Map<string, string[]>()
+  for (const { id, parent_id } of outstanding) {
+    if (!parent_id) continue
+    const siblings = children.get(parent_id)
+    if (siblings) siblings.push(id)
+    else children.set(parent_id, [id])
+  }
+  // A set also iterates over the ids added during the loop.
+  const ids = new Set(chosen)
+  for (const id of ids) for (const child of children.get(id) ?? []) ids.add(child)
+  return outstanding.filter((u) => ids.has(u.id))
+}
+
 export function movementIntent(
   input: Omit<Models['Move'], 'client_id'>,
   prior?: Models['Move'],

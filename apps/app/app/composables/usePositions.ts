@@ -6,14 +6,11 @@ type Position = Models['Position']
 export function usePositions(business: () => string) {
   const { $api } = useNuxtApp()
   async function positions(root?: string, cursor?: string, limit = 100) {
-    const page = unwrap(
+    return unwrap(
       await $api.GET('/v1/businesses/{business_id}/positions', {
         params: { path: { business_id: business() }, query: { root, cursor, limit } },
       }),
     )
-    // Only the immediate parent and the presence of further ancestors are displayed.
-    for (const item of page.items) item.parents = item.parents.slice(0, 2)
-    return page
   }
   async function position(id: string) {
     // The positions cursor is exclusive. UUIDv7's variant keeps the low 64 bits

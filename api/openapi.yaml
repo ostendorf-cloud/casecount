@@ -1981,7 +1981,7 @@ components:
         id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
     Position:
       type: "object"
-      required: ["id", "product_id", "name", "number", "state", "kind", "parents", "version", "revision", "destination", "parent_id", "job_id", "location_id", "outcome"]
+      required: ["id", "product_id", "name", "number", "state", "kind", "parents", "more_parents", "version", "revision", "destination", "parent_id", "job_id", "location_id", "outcome"]
       properties:
         id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
         product_id: {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}
@@ -1989,7 +1989,8 @@ components:
         number: {"type": "integer", "format": "int64", "example": 1}
         state: {"type": "string", "example": "ready"}
         kind: {"type": "string", "example": "rack"}
-        parents: {"type": "array", "items": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}}
+        parents: {"type": "array", "items": {"type": "string", "format": "uuid", "example": "019b72cd-bdce-7541-8069-78490982a211"}, "maxItems": 2, "description": "The nearest enclosing cases or racks, innermost first."}
+        more_parents: {"type": "boolean", "example": false, "description": "Whether further cases or racks enclose the last entry of parents."}
         version: {"type": "string", "example": "1:ready:rack"}
         revision: {"type": "integer", "format": "int64", "example": 1}
         destination: {"type": "string", "example": "warehouse"}

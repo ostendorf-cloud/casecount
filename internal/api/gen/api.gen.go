@@ -1050,6 +1050,11 @@ type Position struct {
 	// LocationId Example: 019b72cd-bdce-7541-8069-78490982a211
 	LocationId *openapi_types.UUID `json:"location_id"`
 
+	// MoreParents Whether further cases or racks enclose the last entry of parents.
+	//
+	// Example: false
+	MoreParents bool `json:"more_parents"`
+
 	// Name Example: Mixer
 	Name string `json:"name"`
 
@@ -1060,8 +1065,10 @@ type Position struct {
 	Outcome string `json:"outcome"`
 
 	// ParentId Example: 019b72cd-bdce-7541-8069-78490982a211
-	ParentId *openapi_types.UUID  `json:"parent_id"`
-	Parents  []openapi_types.UUID `json:"parents"`
+	ParentId *openapi_types.UUID `json:"parent_id"`
+
+	// Parents The nearest enclosing cases or racks, innermost first.
+	Parents []openapi_types.UUID `json:"parents"`
 
 	// ProductId Example: 019b72cd-bdce-7541-8069-78490982a211
 	ProductId openapi_types.UUID `json:"product_id"`

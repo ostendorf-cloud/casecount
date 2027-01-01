@@ -110,8 +110,7 @@ async function more() {
 async function review() {
   accepted.value = false
   if (props.job && action.value !== 'checkout') {
-    const ids = new Set(chosen.value)
-    selected.value = outstanding.value.filter((u) => ids.has(u.id) || u.parents.some((id) => ids.has(id)))
+    selected.value = withContents(outstanding.value, chosen.value)
     return
   }
   selected.value = []
