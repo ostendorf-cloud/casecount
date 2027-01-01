@@ -11,7 +11,7 @@ const route = useRoute()
 const workspace = computed(() =>
   ['/equipment', '/jobs', '/account', '/settings'].some((page) => route.path.includes(page)),
 )
-const identity = useState<{ id: string; name: string }>('identity')
+const identity = useState<{ id: string; name: string } | null>('identity')
 const labels = computed(() => settingsLabels[locale.value])
 const personal = computed(() => /\/(account|settings)$/.test(route.path))
 const other = computed(() => (locale.value === 'de-DE' ? 'en-US' : 'de-DE'))
@@ -57,6 +57,12 @@ const failed = ref(false)
               @sign-out="signOut().catch(() => (failed = true))"
             />
           </UiSidebarProvider>
+          <UiButton
+            v-else-if="workspace && identity === null"
+            variant="outline"
+            @click="signOut().catch(() => (failed = true))"
+            >{{ t('out') }}</UiButton
+          >
           <template v-if="!workspace">
             <NuxtLink :to="switchTo(other).split('#')[0]" :lang="other">{{
               other === 'de-DE' ? 'Deutsch' : 'English'

@@ -43,6 +43,7 @@ watchEffect(() => {
 async function run(fn: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
+  message.value = ''
   try {
     await fn()
   } catch (e) {

@@ -1022,3 +1022,67 @@ test(
     await expect(page.getByRole('button', { name: 'Delete Casecount account' })).toBeEnabled()
   },
 )
+
+test(
+  'keep a demoted owner in Settings with the failure and the crew view',
+  { tag: '@preferences' },
+  async ({ page }) => {
+    const base = process.env.CASECOUNT_TEST_URL!
+    await page.goto(base + '/en-US/sign-in')
+    await page.getByRole('button', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: 'Add equipment' }).waitFor()
+    let demoted = false
+    await page.route('**/v1/me', async (route) => {
+      const response = await route.fetch()
+      const me = await response.json()
+      const businesses = me.businesses.map((b: object) => ({ ...b, role: 'office' }))
+      await route.fulfill({ response, json: demoted ? { ...me, businesses } : me })
+    })
+    await page.route('**/invitations', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      demoted = true
+      await route.fulfill({ status: 403, json: { code: 'forbidden' } })
+    })
+
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(base + '/en-US/settings')
+    const role = page.getByRole('combobox', { name: 'Role · crew@example.org' })
+    const remove = page.getByRole('button', { name: 'Remove · crew@example.org' })
+    for (const width of [360, 390, 1440]) {
+      await page.setViewportSize({ width, height: 800 })
+      const [left, right] = [await role.boundingBox(), await remove.boundingBox()]
+      expect(right).toMatchObject({ y: left!.y, height: left!.height })
+      const address = page.locator('#members').getByText('crew@example.org')
+      expect(
+        await address.evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return range.getClientRects().length
+        }),
+      ).toBe(1)
+    }
+    const permalink = page.locator('#members > a')
+    await expect(permalink).toHaveCSS('opacity', '0')
+    await page.locator('#members button').last().focus()
+    await page.keyboard.press('Tab')
+    await expect(permalink).toBeFocused()
+    await expect(permalink).toHaveCSS('opacity', '1')
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+
+    await page.goto(base + '/en-US/settings?tab=invitations')
+    await page.getByLabel('Verified email address').fill('stage@example.org')
+    await page.getByRole('button', { name: 'Create invitation' }).click()
+    await expect(page.getByText(/^Could not save/)).toBeVisible()
+    await expect(page.getByText(/ · Office$/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Leave business' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Create invitation' })).toHaveCount(0)
+    await expect(page.locator('[data-layout-settings-tabs]')).toHaveCount(0)
+    await expect(page).toHaveURL(base + '/en-US/settings?tab=invitations')
+
+    await page.route('**/v1/me', (r) => r.fulfill({ status: 500, json: { code: 'failed' } }))
+    await page.goto(base + '/en-US/account')
+    await expect(page.getByText('Could not load this page.')).toBeVisible()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(base + '/en-US/sign-in')
+  },
+)
