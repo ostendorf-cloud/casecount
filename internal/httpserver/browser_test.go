@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,16 +27,26 @@ import (
 
 func TestBrowser(t *testing.T) {
 	// Separate fixtures keep the OIDC round trips within the per-client rate limit.
-	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement|@quote") })
+	t.Run("warehouse", func(t *testing.T) { browser(t, "--grep-invert", "@deletion|@movement|@quote|@preferences") })
 	t.Run("movements", func(t *testing.T) { browser(t, "--grep", "@movement") })
 
+	t.Run("preferences", func(t *testing.T) { browser(t, "--grep", "@preferences") })
 	t.Run("quote", func(t *testing.T) { browser(t, "--grep", "@quote") })
 	for _, locale := range []string{"en-US", "de-DE"} {
 		t.Run("deletion/"+locale, func(t *testing.T) { browser(t, "--grep", "@deletion-"+locale) })
 	}
 }
 
+func TestLayout(t *testing.T) {
+	runBrowser(t, "layout", "--timeout=240000")
+}
+
 func browser(t *testing.T, filter, tag string) {
+	t.Helper()
+	runBrowser(t, "warehouse", "--timeout=25000", filter, tag)
+}
+
+func runBrowser(t *testing.T, spec string, args ...string) {
 	t.Helper()
 	ln, e := net.Listen("tcp", "127.0.0.1:0")
 	must(t, e)
@@ -43,7 +54,7 @@ func browser(t *testing.T, filter, tag string) {
 	target, e := url.Parse("http://" + addr)
 	must(t, e)
 	srv, _, _, _ := tlsFixture(t, httputil.NewSingleHostReverseProxy(target), func(cfg *config.Config, cluster dbtest.Cluster) {
-		if tag == "@quote" {
+		if spec == "layout" || slices.Contains(args, "@quote") {
 			quoteFixture(t, cfg, cluster)
 		}
 	})
@@ -76,9 +87,9 @@ func browser(t *testing.T, filter, tag string) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	cmd := exec.CommandContext(t.Context(), "pnpm", "exec", "playwright", "test", "e2e", filter, tag, "--reporter=line", "--timeout=25000")
+	cmd := exec.CommandContext(t.Context(), "pnpm", append([]string{"exec", "playwright", "test", "e2e/" + spec + ".spec.ts", "--reporter=line"}, args...)...)
 	cmd.Dir = "../../apps/app"
-	cmd.Env = append(os.Environ(), "CASECOUNT_TEST_URL="+base, "CASECOUNT_TEST_HOME="+home, "NODE_EXTRA_CA_CERTS="+ca)
+	cmd.Env = append(os.Environ(), "CASECOUNT_SPEC="+spec, "CASECOUNT_TEST_URL="+base, "CASECOUNT_TEST_HOME="+home, "NODE_EXTRA_CA_CERTS="+ca)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	must(t, cmd.Run())

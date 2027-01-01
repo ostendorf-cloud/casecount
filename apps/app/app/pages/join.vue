@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+usePageHeading()
 const { t } = useI18n()
 const { $api, $hasInvitation, $takeInvitation } = useNuxtApp()
 const route = useRoute()
@@ -34,7 +35,7 @@ async function accept() {
 </script>
 <template>
   <section class="panel">
-    <h1>{{ t('accept') }}</h1>
+    <h1 ref="heading" tabindex="-1">{{ t('accept') }}</h1>
     <p v-if="failed" role="alert">{{ t('expired') }}</p>
     <template v-else>
       <p v-if="!confirm">{{ t('joinHelp') }}</p>

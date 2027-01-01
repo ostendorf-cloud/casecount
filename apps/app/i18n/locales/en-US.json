@@ -47,7 +47,6 @@
   "signInWith": "Sign in with {provider}",
   "signIn": "Sign in",
   "out": "Sign out",
-  "intro": "Sign in with your team account to manage equipment.",
   "imprint": "Imprint",
   "privacy": "Privacy",
   "theme": "Switch theme",
@@ -92,9 +91,10 @@
   "office": "Office",
   "warehouse": "Warehouse",
   "read_only": "Read only",
-  "account": "Account and team",
+  "account": "Your account",
+  "accountDescription": "Everything that belongs to you.",
   "members": "Members",
-  "invitations": "Open invitations",
+  "invitations": "Invitations",
   "invite": "Create invitation",
   "email": "Verified email address",
   "role": "Role",
@@ -208,5 +208,11 @@
   "tax_eu_service": "EU service",
   "tax_third_country_service": "Third-country service",
   "tax_exempt": "Exempt",
-  "exemption": "Reason for exemption"
+  "exemption": "Reason for exemption",
+  "settings": "Settings",
+  "settingsDescription": "Everything about your business and access to it.",
+  "business": "Business",
+  "menu": "User menu",
+  "loadFailed": "Could not load this page.",
+  "storageFailed": "Your browser could not save this preference."
 }

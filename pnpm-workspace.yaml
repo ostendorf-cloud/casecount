@@ -7,7 +7,6 @@ allowBuilds:
   # The postinstall of vue-demi picks the Vue build. The duxt layer pulls it in through @vueuse/core,
   # and pnpm refuses the install when a build script is not allowed.
   vue-demi: true
-# Shared settings and account deletion ship in this release.
+# Keep the separate UI pins for the app, documentation and landing page.
 minimumReleaseAgeExclude:
-  - '@ostendorf-cloud/ui@0.14.0'
-  - '@ostendorf-cloud/ui@0.16.0'
+  - '@ostendorf-cloud/ui@0.14.0 || 0.16.0 || 0.20.0'

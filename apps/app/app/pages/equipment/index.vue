@@ -46,7 +46,9 @@ function search() {
         <small>{{ data?.business }}</small>
         <h1 ref="heading" tabindex="-1">{{ t('equipment') }}</h1>
       </div>
-      <UiButton v-if="data?.canEdit && !error" @click="adding = true">{{ t('add') }}</UiButton>
+      <div v-if="data?.canEdit && !error" class="row">
+        <UiButton @click="adding = true">{{ t('add') }}</UiButton>
+      </div>
     </header>
     <UnitMoves
       v-if="businessId"

@@ -9,6 +9,7 @@ export function unwrap<T>(result: { data?: T; error?: Models['Problem']; respons
 }
 export function useWarehouse() {
   const { $api } = useNuxtApp()
+  const currentUser = useCurrentUser()
   const route = useRoute()
   const pid = computed(() => String(route.params.id || ''))
   const path = reactive({ business_id: '', product_id: '' })
@@ -18,7 +19,7 @@ export function useWarehouse() {
     staleTime: 0,
     gcTime: 0,
     query: async () => {
-      const me = unwrap(await $api.GET('/v1/me'))
+      const me = await currentUser()
       const business = me.businesses[0]
       if (!business) {
         location.replace(

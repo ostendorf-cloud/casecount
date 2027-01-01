@@ -17,9 +17,13 @@ export default defineNuxtPlugin(async () => {
         !new URL(request.url).pathname.startsWith('/v1/businesses/')
       )
         return
-      if (location.pathname.endsWith('/account')) return
+      if (/\/(account|join)$/.test(location.pathname)) return
       const { data } = await api.GET('/v1/me')
-      if (!data?.businesses.length || response.status === 403) {
+      // A demoted owner keeps Settings, which shows the failure and then the crew view.
+      const lost = /\/settings$/.test(location.pathname)
+        ? data && !data.businesses.length
+        : !data?.businesses.length || response.status === 403
+      if (lost) {
         const locale = localStorage.getItem('language') === 'de-DE' ? 'de-DE' : 'en-US'
         location.replace('/' + locale + '/account')
       }

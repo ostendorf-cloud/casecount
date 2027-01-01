@@ -47,7 +47,6 @@
   "signInWith": "Mit {provider} anmelden",
   "signIn": "Anmelden",
   "out": "Abmelden",
-  "intro": "Melde dich mit deinem Teamkonto an, um Material zu verwalten.",
   "imprint": "Impressum",
   "privacy": "Datenschutz",
   "theme": "Darstellung wechseln",
@@ -92,9 +91,10 @@
   "office": "Büro",
   "warehouse": "Lager",
   "read_only": "Nur lesen",
-  "account": "Konto und Team",
+  "account": "Dein Konto",
+  "accountDescription": "Alles, was zu dir gehört.",
   "members": "Mitglieder",
-  "invitations": "Offene Einladungen",
+  "invitations": "Einladungen",
   "invite": "Einladung erstellen",
   "email": "Bestätigte E-Mail-Adresse",
   "role": "Rolle",
@@ -208,5 +208,11 @@
   "tax_eu_service": "Dienstleistung in der EU",
   "tax_third_country_service": "Dienstleistung im Drittland",
   "tax_exempt": "Steuerfrei",
-  "exemption": "Grund der Steuerbefreiung"
+  "exemption": "Grund der Steuerbefreiung",
+  "settings": "Einstellungen",
+  "settingsDescription": "Alles rund um deinen Betrieb und den Zugriff darauf.",
+  "business": "Betrieb",
+  "menu": "Benutzermenü",
+  "loadFailed": "Laden fehlgeschlagen.",
+  "storageFailed": "Der Browser konnte die Auswahl nicht speichern."
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { warehouseFixture } from './fixture'
 async function capture(page: Page, locale: string, name: string) {
   const initial = page.viewportSize()
   if (!process.env.CASECOUNT_PICTURES) return
@@ -26,9 +27,9 @@ test('warehouse through the real API', async ({ page }) => {
   page.on('pageerror', (err) => console.error(err.message))
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto(base + '/en-US/sign-in')
-  await expect(link('Sign in with Crew ID')).toBeVisible()
+  await expect(button('Sign in with Crew ID')).toBeVisible()
   await check()
-  await link('Sign in with Crew ID').click()
+  await button('Sign in with Crew ID').click()
   await expect(button('Add equipment')).toBeVisible()
   await expect(page.getByText(/No equipment found/)).toBeVisible()
   await check()
@@ -172,7 +173,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     }
     await page.setViewportSize({ width: 360, height: 800 })
     await page.goto(base + '/' + locale + '/sign-in')
-    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: /Crew ID/ }).click()
     const product = 'Cable ' + locale
     await button('add').click()
     await label('name').fill(product)
@@ -342,13 +343,22 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     const id = 'crew-' + locale.toLowerCase()
     const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
     await page.goto(base + '/' + locale + '/sign-in')
-    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: /Crew ID/ }).click()
     await expect(button('add')).toBeVisible()
     await page.getByText(labels.locations, { exact: true }).click()
     await page.getByLabel(labels.locationName).fill('Team shelf ' + locale)
     await button('addLocation').click()
     await expect(page.getByText('Team shelf ' + locale, { exact: true })).toBeVisible()
-    await page.goto(base + '/' + locale + '/account')
+    const menu = page.locator('aside [data-layout-control~="user-menu"]')
+    await menu.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: labels.settings }).click()
+    await expect(page.locator('h1')).toBeFocused()
+    await page.getByRole('link', { name: labels.invitations, exact: true }).click()
+    await expect(page).toHaveURL(/tab=invitations/)
+    await page.reload()
+    await expect(page).toHaveURL(/tab=invitations/)
+    await expect(page.getByText(labels.noInvites)).toBeVisible()
     await page.getByLabel(labels.email).fill(id + '@example.org')
     const response = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/invitations'),
@@ -396,9 +406,22 @@ for (const locale of ['en-US', 'de-DE'] as const) {
       await expect(page.getByRole('heading', { name: labels.jobs, exact: true })).toBeVisible()
       await expect(button('newJob')).toHaveCount(0)
       await capture(page, locale, 'jobs')
-      await page.goto(base + '/' + locale + '/account')
+      const restricted: string[] = []
+      page.on('request', (r) => {
+        if (/\/(members|invitations)/.test(r.url())) restricted.push(r.method())
+      })
+      await page.goto(base + '/' + locale + '/settings?tab=invitations')
       await expect(button('leave')).toBeVisible()
       await expect(button('invite')).toHaveCount(0)
+      expect(restricted).toEqual([])
+      await button('leave').click()
+      await button('cancel').click()
+      await button('leave').click()
+      await button('apply').click()
+      await expect(page.getByText(labels.noAccess)).toBeVisible()
+      await page.goto(base + '/' + locale + '/settings')
+      await expect(page).toHaveURL(base + '/' + locale + '/account')
+      await expect(button('deleteAccount')).toBeVisible()
       await capture(page, locale, 'account')
     } finally {
       await page.request.post(base + '/fixture/crew')
@@ -416,7 +439,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
       const labels = (await import('../i18n/locales/' + locale + '.json', { with: { type: 'json' } })).default
       const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
       await page.goto(base + '/' + locale + '/sign-in')
-      await page.getByRole('link', { name: /Crew ID/ }).click()
+      await page.getByRole('button', { name: /Crew ID/ }).click()
       await expect(button('add')).toBeVisible()
       await page.goto(account)
       await page.route(
@@ -436,24 +459,26 @@ for (const locale of ['en-US', 'de-DE'] as const) {
       })
       for (const reason of ['failed', 'last_owner']) {
         requests.length = 0
+        await button('deleteAccount').click()
         await button('reauth').click()
         await expect(page).toHaveURL(account + '?confirm=1')
-        await button('deleteAccount').click()
         await expect(page.getByRole('dialog')).toBeVisible()
         expect(requests).toEqual(['start'])
         await button('apply').click()
         await expect(page.getByText(labels[reason], { exact: true })).toBeVisible()
         await expect(page).toHaveURL(account)
-        await expect(button('reauth')).toBeEnabled()
-        await expect(button('deleteAccount')).toHaveCount(0)
+        await expect(button('deleteAccount')).toBeEnabled()
+
         expect(requests).toEqual(['start', 'confirm'])
       }
       await page.goto(account + '?confirm=1')
-      await button('deleteAccount').click()
+      await button('cancel').click()
+      await expect(page).toHaveURL(account)
+      await page.goto(account + '?confirm=1')
       await button('apply').click()
       await expect(page.getByText(labels.failed, { exact: true })).toBeVisible()
       await expect(page).toHaveURL(account)
-      await expect(button('reauth')).toBeEnabled()
+      await expect(button('deleteAccount')).toBeEnabled()
     },
   )
 }
@@ -477,7 +502,7 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     }
     await page.setViewportSize({ width: 390, height: 900 })
     await page.goto(process.env.CASECOUNT_TEST_URL + '/' + locale + '/sign-in')
-    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: /Crew ID/ }).click()
     await page.getByText(labels.locations, { exact: true }).click()
     await label('locationName').fill('Studio ' + locale)
     await button('addLocation').click()
@@ -597,7 +622,7 @@ test(
   async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 })
     await page.goto(process.env.CASECOUNT_TEST_URL + '/en-US/sign-in')
-    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: /Crew ID/ }).click()
     await page.getByRole('button', { name: 'Add equipment' }).click()
     await page.getByLabel('Name', { exact: true }).fill('Tour case')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -660,38 +685,6 @@ test(
     expect((await page.locator('body').innerText()).length).toBeLessThan(100000)
   },
 )
-
-async function warehouseFixture(page: import('@playwright/test').Page) {
-  const base = process.env.CASECOUNT_TEST_URL!
-  await page.goto(base + '/en-US/sign-in')
-  await page.getByRole('link', { name: /Crew ID/ }).click()
-  await expect(page.getByRole('button', { name: 'Add equipment' })).toBeVisible()
-  const me = await (await page.request.get(base + '/v1/me')).json()
-  const url = base + '/v1/businesses/' + me.businesses[0].id
-  const csrf = (await page.context().cookies()).find((c) => c.name === '__Host-csrf')
-  expect(csrf).toBeDefined()
-  const headers = { Origin: base, 'X-CSRF-Token': csrf!.value }
-  async function write(path: string, data: object, method = 'POST') {
-    const response = await page.request.fetch(url + path, { method, headers, data })
-    if (response.status() === 204) return
-    expect(response.status(), await response.text()).toBe(200)
-    return response.json()
-  }
-  const day = new Date().toISOString().slice(0, 10)
-  async function line(name: string, quantity: number) {
-    const { id } = await write('/products', { name, tracking: 'unit' })
-    const path = '/products/' + id + '/units'
-    await write(path, { quantity, impact_from: day })
-    const { items } = await (await page.request.get(url + path + '?limit=100')).json()
-    return {
-      product_id: id,
-      quantity,
-      packed: false,
-      picks: items.map((u: { id: string }) => u.id) as string[],
-    }
-  }
-  return { base, write, line, day, url }
-}
 
 test(
   'check out 101 saved picks in two batches without changing the plan',
@@ -797,7 +790,7 @@ for (const locale of ['en-US', 'de-DE']) {
     const button = (key: string) => page.getByRole('button', { name: labels[key], exact: true })
     const field = (key: string) => page.getByLabel(labels[key])
     await page.goto(base + '/' + locale + '/sign-in')
-    await page.getByRole('link', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: /Crew ID/ }).click()
     await expect(button('add')).toBeVisible()
     const id = await page.evaluate(async (language) => {
       const request = async (path: string, body?: object) => {
@@ -905,3 +898,191 @@ for (const locale of ['en-US', 'de-DE']) {
     await expect(page.getByRole('alert').filter({ hasText: labels.quoteSource })).toBeVisible()
   })
 }
+
+test(
+  'preferences and independent settings cursors survive reload and Back',
+  { tag: '@preferences' },
+  async ({ page }) => {
+    const base = process.env.CASECOUNT_TEST_URL!
+    await page.goto(base + '/en-US/sign-in')
+    await page.getByRole('button', { name: /Crew ID/ }).click()
+    await page.locator('aside [data-layout-control~="user-menu"]').click()
+    await page.getByRole('menuitem', { name: 'Your account' }).click()
+    await expect(page.getByText('crew@example.org')).toBeVisible()
+    await page.getByText('Dark', { exact: true }).click()
+    await expect(page.getByRole('status')).toContainText('Saved')
+    await page.locator('[data-layout-control="language"]').click()
+    await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
+    await expect(page).toHaveURL(base + '/de-DE/account')
+    await page.reload()
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await expect(page.getByText('crew@example.org')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('language'))).toBe('de-DE')
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%'
+    })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    for (const segment of ['members', 'invitations']) {
+      await page.route('**/' + segment + '*', async (route) => {
+        const path = new URL(route.request().url())
+        if (path.searchParams.has('cursor')) return route.fulfill({ json: { items: [] } })
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), next_cursor: segment + '2' } })
+      })
+    }
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/members*',
+      async (r) => {
+        await gate
+        await r.fulfill({ status: 500, json: { code: 'failed' } })
+      },
+      { times: 1 },
+    )
+    await page.goto(base + '/en-US/settings?keep=yes')
+    await expect(page.locator('main [role=status]')).toBeAttached()
+    release()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('crew@example.org')).toBeVisible()
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+    const next = page.locator('main a[href*="2"]')
+    await next.first().click()
+    await expect(page).toHaveURL(/members=members2/)
+    await page.getByRole('link', { name: 'Invitations', exact: true }).click()
+    await expect(page).toHaveURL(/tab=invitations/)
+    await page.locator('#invitations a[href*="invites=invitations2"]').click()
+    await expect(page).toHaveURL(/invites=invitations2/)
+    await page.reload()
+    await expect(page.locator('[aria-current=page]').filter({ hasText: 'Invitations' })).toBeVisible()
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      keep: 'yes',
+      tab: 'invitations',
+      members: 'members2',
+      invites: 'invitations2',
+    })
+    await page.goBack()
+    await expect(page).not.toHaveURL(/invites=/)
+    await expect(page).toHaveURL(/members=members2/)
+    await page.goBack()
+    await expect(page.locator('[data-layout-settings-tabs] [aria-current]')).toHaveText('Members')
+  },
+)
+
+test(
+  'retry storage and recover from a lost membership without a redirect loop',
+  { tag: '@preferences' },
+  async ({ page }) => {
+    const base = process.env.CASECOUNT_TEST_URL!
+    await page.goto(base + '/en-US/sign-in')
+    await page.getByRole('button', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: 'Add equipment' }).waitFor()
+    await page.goto(base + '/en-US/account')
+    await page.getByText('crew@example.org').waitFor()
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'language') {
+          Storage.prototype.setItem = set
+          throw new DOMException('Write blocked', 'QuotaExceededError')
+        }
+        set.call(this, key, value)
+      }
+    })
+    await page.getByText('Dark', { exact: true }).click()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('status')).toContainText('Saved')
+    await page.goto(base + '/en-US/settings')
+    const owner = page.locator('#members select').first()
+    await owner.selectOption('office')
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+    await expect(owner).toHaveValue('owner')
+    await owner.selectOption('office')
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm change' }).click()
+    await expect(page.getByText(/Appoint another active owner/)).toBeVisible()
+    await expect(owner).toHaveValue('owner')
+    let lost = false
+    await page.route('**/v1/me', async (route) => {
+      const response = await route.fetch()
+      const me = await response.json()
+      await route.fulfill({ response, json: lost ? { ...me, businesses: [] } : me })
+    })
+    await page.route('**/members*', async (route) => {
+      lost = true
+      await route.fulfill({ status: 403, json: { code: 'forbidden' } })
+    })
+    await page.reload()
+    await expect(page).toHaveURL(base + '/en-US/account')
+    await expect(page.getByText(/You have no business access/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Delete Casecount account' })).toBeEnabled()
+  },
+)
+
+test(
+  'keep a demoted owner in Settings with the failure and the crew view',
+  { tag: '@preferences' },
+  async ({ page }) => {
+    const base = process.env.CASECOUNT_TEST_URL!
+    await page.goto(base + '/en-US/sign-in')
+    await page.getByRole('button', { name: /Crew ID/ }).click()
+    await page.getByRole('button', { name: 'Add equipment' }).waitFor()
+    let demoted = false
+    await page.route('**/v1/me', async (route) => {
+      const response = await route.fetch()
+      const me = await response.json()
+      const businesses = me.businesses.map((b: object) => ({ ...b, role: 'office' }))
+      await route.fulfill({ response, json: demoted ? { ...me, businesses } : me })
+    })
+    await page.route('**/invitations', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      demoted = true
+      await route.fulfill({ status: 403, json: { code: 'forbidden' } })
+    })
+
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(base + '/en-US/settings')
+    const role = page.getByRole('combobox', { name: 'Role · crew@example.org' })
+    const remove = page.getByRole('button', { name: 'Remove · crew@example.org' })
+    for (const width of [360, 390, 1440]) {
+      await page.setViewportSize({ width, height: 800 })
+      const [left, right] = [await role.boundingBox(), await remove.boundingBox()]
+      expect(right).toMatchObject({ y: left!.y, height: left!.height })
+      const address = page.locator('#members').getByText('crew@example.org')
+      expect(
+        await address.evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return range.getClientRects().length
+        }),
+      ).toBe(1)
+    }
+    const permalink = page.locator('#members > a')
+    await expect(permalink).toHaveCSS('opacity', '0')
+    await page.locator('#members button').last().focus()
+    await page.keyboard.press('Tab')
+    await expect(permalink).toBeFocused()
+    await expect(permalink).toHaveCSS('opacity', '1')
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+
+    await page.goto(base + '/en-US/settings?tab=invitations')
+    await page.getByLabel('Verified email address').fill('stage@example.org')
+    await page.getByRole('button', { name: 'Create invitation' }).click()
+    await expect(page.getByText(/^Could not save/)).toBeVisible()
+    await expect(page.getByText(/ · Office$/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Leave business' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Create invitation' })).toHaveCount(0)
+    await expect(page.locator('[data-layout-settings-tabs]')).toHaveCount(0)
+    await expect(page).toHaveURL(base + '/en-US/settings?tab=invitations')
+
+    await page.route('**/v1/me', (r) => r.fulfill({ status: 500, json: { code: 'failed' } }))
+    await page.goto(base + '/en-US/account')
+    await expect(page.getByText('Could not load this page.')).toBeVisible()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(base + '/en-US/sign-in')
+  },
+)
