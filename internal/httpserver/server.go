@@ -3,6 +3,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/casecount/internal/inventory"
 
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,6 +32,8 @@ type server struct {
 	auth        *auth.Service
 }
 type principal struct{}
+
+const sendQuote = "POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send"
 
 func person(r *http.Request) accounts.Account {
 	return r.Context().Value(principal{}).(accounts.Account)
@@ -152,7 +156,7 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 		}
 		limit := int64(32 << 10)
 		switch pattern {
-		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote/send":
+		case sendQuote:
 			limit = 3 << 20
 		case "POST /v1/businesses/{business_id}/jobs/{job_id}/quote", "POST /v1/businesses/{business_id}/jobs",
 			"POST /v1/businesses/{business_id}/movements",
@@ -161,6 +165,17 @@ func New(c config.Config, p, a *pgxpool.Pool, s *auth.Service) http.Handler {
 			limit = 512 << 10
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		// The handler for sending a quote checks the role before it reads its larger body, outside a transaction.
+		if r.Method != "GET" && r.Method != "HEAD" && pattern != sendQuote {
+			// Handlers read inside a transaction, which must not wait for the client.
+			data, e := io.ReadAll(r.Body)
+			if e != nil && ctx.Err() != nil {
+				fail(w, errInvalid)
+				return
+			}
+			// MaxBytesReader repeats its error, so the handler still reports a failed read after the permission check.
+			r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), r.Body))
+		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principal{}, user)))
 	})
 }
