@@ -316,13 +316,15 @@ test('localized pages and all permitted settings tabs', async ({ page, browser }
       await page.locator('.moves').waitFor()
       await expect(page.getByText(t.packing, { exact: true })).toBeVisible()
     })
-    await visit(page, 'owner-account', '/account', () =>
-      page.getByText('crew@example.org', { exact: true }).waitFor(),
-    )
+    await visit(page, 'owner-account', '/account', async () => {
+      await page.getByText('crew@example.org', { exact: true }).waitFor()
+      await expect(page.getByText(t.accountDescription, { exact: true })).toBeVisible()
+    })
     for (const tab of tabs) {
       await visit(page, 'owner-settings-' + tab, '/settings?tab=' + tab, async () => {
         const links = page.locator('[data-layout-settings-tabs] a')
         await expect(links.first()).toBeVisible()
+        await expect(page.getByText(t.settingsDescription, { exact: true })).toBeVisible()
         await expect(page.locator('[data-layout-settings-tabs] [aria-current]')).toHaveText(t[tab])
         await page
           .getByText(tab === 'members' ? 'lighting@example.org' : 'stage@example.org', { exact: false })
@@ -342,6 +344,7 @@ test('localized pages and all permitted settings tabs', async ({ page, browser }
     await visit(crew, 'crew-settings', '/settings', async () => {
       await crew.getByRole('button', { name: t.leave }).waitFor()
       await expect(crew.locator('[data-layout-settings-tabs]')).toHaveCount(0)
+      await expect(crew.getByText(t.settingsDescription, { exact: true })).toBeVisible()
     })
     await visit(returning, 'returning-join', '/join?confirm=1', () =>
       returning.getByRole('button', { name: t.accept }).waitFor(),

@@ -140,7 +140,9 @@ const groups = computed(() =>
 <template>
   <div class="business-controls">
     <CustomSettingsPage
+      class="[&_a.absolute]:opacity-0 [&_a.absolute:focus-visible]:opacity-100 [&_div[id]:hover>a.absolute]:opacity-100"
       app-only
+      :description="t('settingsDescription')"
       :labels="{ ...labels, title: t('settings') }"
       :groups="groups"
       :card-labels="{ business: t('business'), members: t('members'), invitations: t('invitations') }"
@@ -162,21 +164,33 @@ const groups = computed(() =>
       >
       <template #members
         ><CustomSettingsCard v-if="data?.members" :title="t('members')"
-          ><CustomSettingsRow v-for="member in data.members.items" :key="member.id">
+          ><CustomSettingsRow
+            v-for="member in data.members.items"
+            :key="member.id"
+            class="max-sm:flex-col max-sm:items-stretch max-sm:[&>:last-child]:max-w-full max-sm:[&>:last-child]:justify-start"
+          >
             <div>
               <strong>{{ member.name }}</strong>
               <p>{{ member.email }}</p>
             </div>
             <template #control
-              ><label
-                >{{ t('role')
-                }}<select :value="member.role" :disabled="busy" @change="change(member, $event)">
-                  <option v-for="r in roles" :key="r" :value="r">{{ t(r) }}</option>
-                </select></label
+              ><select
+                class="h-11 w-auto!"
+                :aria-label="t('role') + ' · ' + member.email"
+                :value="member.role"
+                :disabled="busy"
+                @change="change(member, $event)"
               >
-              <UiButton variant="outline" :disabled="busy" @click="remove(member)">{{
-                t('remove')
-              }}</UiButton>
+                <option v-for="r in roles" :key="r" :value="r">{{ t(r) }}</option>
+              </select>
+              <UiButton
+                variant="outline"
+                class="h-11"
+                :aria-label="t('remove') + ' · ' + member.email"
+                :disabled="busy"
+                @click="remove(member)"
+                >{{ t('remove') }}</UiButton
+              >
             </template></CustomSettingsRow
           >
           <NuxtLink v-if="route.query.members" :to="{ query: { ...route.query, members: undefined } }">{{

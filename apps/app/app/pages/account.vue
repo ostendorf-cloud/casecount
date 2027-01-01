@@ -72,7 +72,14 @@ async function erase() {
 <template>
   <div>
     <CustomAccountPage
-      :labels="{ ...labels, title: t('account'), signIn: t('signIn'), devices: '', close: t('cancel') }"
+      :labels="{
+        ...labels,
+        title: t('account'),
+        description: t('accountDescription'),
+        signIn: t('signIn'),
+        devices: '',
+        close: t('cancel'),
+      }"
       :panels="{ delete: { label: t('deleteAccount') } }"
       :profile="
         data && {
