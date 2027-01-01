@@ -68,6 +68,13 @@ class Affected(unittest.TestCase):
 
 
 class CheckJobs(unittest.TestCase):
+    def test_layout_runs_for_docs_and_empty_pull_requests(self) -> None:
+        checks = affected_checks.load_map(ROOT)
+        self.assertIn("web-layout", affected_checks.affected(checks, ["docs/guide.md"]))
+        workflow = (ROOT / ".github/workflows/check.yaml").read_text(encoding="utf-8")
+        job = workflow.split("\n  web-layout:\n")[1].split("\n\n")[0]
+        self.assertIn("!cancelled() && (github.event_name == 'pull_request' ||", job)
+
     def test_every_path_selected_job_has_a_key_in_the_map(self) -> None:
         workflow = ROOT / ".github" / "workflows" / "check.yaml"
         jobs = workflow.read_text(encoding="utf-8").partition("\njobs:\n")[2]

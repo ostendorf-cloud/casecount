@@ -96,6 +96,7 @@
     "build/app/**",
     ".prettierrc.json"
   ],
+  "web-layout": ["**"],
   "web-e2e": [
     "api/**",
     "go.*",

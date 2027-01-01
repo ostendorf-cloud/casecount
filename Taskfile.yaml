@@ -45,6 +45,7 @@ tasks:
       - check:docs-typecheck
       - check:web-build
       - check:web-e2e
+      - check:web-layout
       - check:web-format
       - check:web-generate
       - check:web-i18n
@@ -242,6 +243,13 @@ tasks:
     cmds:
       - pnpm --dir apps/app exec playwright install chromium
       - go test -tags browser -count=1 -run TestBrowser ./internal/httpserver
+
+  check:web-layout:
+    desc: Measure every app page in Chromium with the real API
+    deps: [build:web]
+    cmds:
+      - pnpm --dir apps/app exec playwright install chromium
+      - go test -tags browser -count=1 -run '^TestLayout$' ./internal/httpserver
 
   check:web-format:
     desc: Check the web workspace format

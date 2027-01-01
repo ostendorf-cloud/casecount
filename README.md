@@ -51,9 +51,15 @@ Use a private development machine with mise and Podman Compose. For Docker Compo
 4. Add cable as **Counted stock**. Record a purchase of 12 and a loss of -2. Reload the page to see 10.
 5. Run `task down` to stop and keep the data. A later `task up` uses the same volume. **`task reset` deletes the local database.**
 
+## Check page layouts
+
+Run `task setup` and install `libnss3-tools` on Linux for `certutil`. Run `task check:web-layout` to build the app and measure both languages in Chromium against a temporary HTTPS server and PostgreSQL database. The test checks the root redirect separately because it has no stable page. Failed measurements save PNG files under `apps/app/test-results/layout/`.
+
 ## Team access
 
-In **Account and team**, an owner can create a seven-day, single-use invitation. Send the link privately to the person whose verified email you entered. To try the demo, invite `warehouse@example.org` and visit <https://127.0.0.1:8081/demo/warehouse> in another browser profile before opening the link there. Use <https://127.0.0.1:8081/demo/crew> to switch back.
+Open the menu under your name. **Your account** saves language and theme changes immediately in this browser. You can still open it after removal to verify your identity and confirm account deletion. Under **Settings → Members**, owners confirm role changes and removals. Choose **Leave business** and confirm to leave.
+
+In **Settings → Invitations**, an owner can create a seven-day, single-use invitation. Send the link privately to the person whose verified email you entered. To try the demo, invite `warehouse@example.org` and visit <https://127.0.0.1:8081/demo/warehouse> in another browser profile before opening the link there. Use <https://127.0.0.1:8081/demo/crew> to switch back.
 
 Owners and office staff can [prepare job quotes](docs/02.guides/4.jobs.md) from saved packing lists. Set a daily rate on each rental type. Without a connection, contacts and quotes stay local. For draft handover, configure the [API connection](docs/04.reference/2.settings.md) to Solobill v0.7.0 or later. Each confirmed job can create one draft. Review, number and issue it in Solobill.
 
