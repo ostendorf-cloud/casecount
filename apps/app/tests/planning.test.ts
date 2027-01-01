@@ -8,6 +8,7 @@ import {
   movementIntent,
   moveExtras,
   exceedsMoveLimit,
+  withContents,
 } from '../app/composables/usePlanning'
 
 import type { Models } from '@casecount/api-client'
@@ -48,6 +49,26 @@ test('retry the same movement and review extras in unit order', () => {
       [unit('c'), unit('b')],
     ),
   ).toEqual(['c'])
+})
+
+test('a chosen case selects all of its outstanding contents', () => {
+  const unit = (id: string, parent_id?: string) => ({ id, parent_id }) as Models['Position']
+  const rows = [
+    unit('d', 'c'),
+    unit('b', 'a'),
+    unit('c', 'b'),
+    unit('a'),
+    unit('y', 'x'),
+    unit('x'),
+    unit('z'),
+  ]
+  const ids = (chosen: string[]) => withContents(rows, chosen).map((u) => u.id)
+  expect(ids([])).toEqual([])
+  expect(ids(['a'])).toEqual(['d', 'b', 'c', 'a'])
+  expect(ids(['c'])).toEqual(['d', 'c'])
+  expect(ids(['a', 'c', 'x'])).toEqual(['d', 'b', 'c', 'a', 'y', 'x'])
+  const chain = Array.from({ length: 20000 }, (_, n) => unit(String(n), n ? String(n - 1) : undefined))
+  expect(withContents(chain, ['0'])).toHaveLength(20000)
 })
 
 test('movement limits count selections separately from expanded contents', () => {

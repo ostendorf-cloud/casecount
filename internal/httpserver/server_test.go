@@ -459,7 +459,7 @@ func TestRouter(t *testing.T) {
 		place.LocationId = &shelf.Id
 		place.Units = append(place.Units, mixer)
 		send(place, "")
-		if rows := positions(box); len(rows) != 3 || len(rows[2].Parents) != 2 || *rows[2].LocationId != shelf.Id {
+		if rows := positions(box); len(rows) != 3 || len(rows[2].Parents) != 2 || rows[2].MoreParents || *rows[2].LocationId != shelf.Id {
 			t.Fatalf("nested placement %+v", rows)
 		}
 		job := save(create(gen.Plan{Name: "Rig", State: "draft", FirstDay: start, LastDay: end, Lines: []gen.PackingLine{{ProductId: gear.Id, Quantity: 1, Packed: new(false), Picks: []uuid.UUID{mixer}}}}), "confirmed", nil)

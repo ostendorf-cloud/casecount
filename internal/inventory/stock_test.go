@@ -3,6 +3,7 @@ package inventory_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	"github.com/ostendorf-cloud/casecount/internal/db/dbtest"
 	q "github.com/ostendorf-cloud/casecount/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/casecount/internal/inventory"
+	"slices"
 	"testing"
 	"time"
 )
@@ -447,12 +449,24 @@ func TestMoveDeepCases(t *testing.T) {
 		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
 			return err
 		}
-		rows, err := inventory.Positions(deadline, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &leaf.ID)
+		rows, err := inventory.Positions(deadline, tx, q.PositionsParams{BusinessID: b, AfterID: units[19899].ID, PageSize: 100}, &units[0].ID)
 		if err != nil {
 			return err
 		}
-		if len(rows) != 1 || len(rows[0].Parents) != 19999 || rows[0].Parents[0] != target.ID || rows[0].Parents[19998] != units[0].ID {
-			return errors.New("expected full chain after packing")
+		if len(rows) != 100 || rows[99].ID != leaf.ID {
+			return errors.New("expected the packed case inside the outermost case")
+		}
+		for i, row := range rows {
+			if !slices.Equal(row.Parents, []uuid.UUID{units[19899+i].ID, units[19898+i].ID}) || !row.MoreParents {
+				return fmt.Errorf("expected the two nearest parents, got %v %t", row.Parents, row.MoreParents)
+			}
+		}
+		data, err := json.Marshal(rows)
+		if err != nil {
+			return err
+		}
+		if len(data) > 100_000 {
+			return fmt.Errorf("page of 100 units has %d bytes", len(data))
 		}
 		return nil
 	})
@@ -476,12 +490,21 @@ func TestMoveNestedCases(t *testing.T) {
 		if _, err = inventory.Move(deadline, tx, b, user, m); err != nil {
 			return err
 		}
-		rows, err := inventory.Positions(ctx, tx, q.PositionsParams{BusinessID: b, PageSize: 1}, &units[999].ID)
+		rows, err := inventory.Positions(ctx, tx, q.PositionsParams{BusinessID: b, PageSize: 1000}, &units[0].ID)
 		if err != nil {
 			return err
 		}
-		if len(rows) != 1 || rows[0].Destination != "service" || len(rows[0].Parents) != 999 || rows[0].Parents[0] != units[998].ID || rows[0].Parents[998] != units[0].ID {
+		if len(rows) != 1000 {
 			return errors.New("innermost case did not move with its parents")
+		}
+		for i, row := range rows {
+			var parents []uuid.UUID
+			for j := i - 1; j >= max(0, i-2); j-- {
+				parents = append(parents, units[j].ID)
+			}
+			if row.Destination != "service" || !slices.Equal(row.Parents, parents) || row.MoreParents != (i > 2) {
+				return fmt.Errorf("unexpected position at depth %d: %+v", i, row)
+			}
 		}
 		return nil
 	})

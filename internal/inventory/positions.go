@@ -11,7 +11,8 @@ import (
 
 type Position struct {
 	q.PositionsRow
-	Parents []uuid.UUID `json:"parents"`
+	Parents     []uuid.UUID `json:"parents"`
+	MoreParents bool        `json:"more_parents"`
 }
 
 type containment struct {
@@ -80,13 +81,11 @@ func Positions(ctx context.Context, tx *q.Queries, args q.PositionsParams, root 
 	result := make([]Position, len(rows))
 	for i, row := range rows {
 		parents := []uuid.UUID{}
-		for p, ok := tree.parent[row.ID]; ok; p, ok = tree.parent[p] {
-			if len(parents) >= len(tree.parent) {
-				return nil, ErrMove
-			}
+		p, more := tree.parent[row.ID]
+		for ; more && len(parents) < 2; p, more = tree.parent[p] {
 			parents = append(parents, p)
 		}
-		result[i] = Position{PositionsRow: row, Parents: parents}
+		result[i] = Position{PositionsRow: row, Parents: parents, MoreParents: more}
 	}
 	return result, nil
 }
